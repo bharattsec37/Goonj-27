@@ -7,8 +7,8 @@
  *   format=docx|csv
  *   event_id (optional, defaults to active event)
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
 import {
   Document, Packer, Table, TableRow, TableCell,
   Paragraph, TextRun, WidthType, AlignmentType,

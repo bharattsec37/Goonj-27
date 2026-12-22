@@ -6,10 +6,10 @@
  * PATCH  — deactivate/reactivate an admin OR change common password (super only)
  * DELETE — deactivate an admin (super only, alias for PATCH active=false)
  */
-import { requireAdmin, requireSuper, hashPassword } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
-import { appendAudit } from '../_lib/audit.js';
-import { addAdminSchema, changePasswordSchema } from '../_lib/schemas.js';
+import { requireAdmin, requireSuper, hashPassword } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { addAdminSchema, changePasswordSchema } from '../../_lib/schemas.js';
 
 export default requireAdmin(async function handler(req, res) {
   const db = getDb();

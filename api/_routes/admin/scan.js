@@ -1,12 +1,12 @@
 /**
  * /api/admin/scan
  *
- * POST {action:'lookup', raw}        — lookup by QR token or roll_no
+ * POST {action:'lookup', raw}        — lookup by QR token
  * POST {action:'attend', token}      — mark attended (R5)
  * POST {action:'lookup_roll', roll_no, event_id} — manual roll no lookup
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, rpc, errBody, normalizeRoll } from '../_lib/db.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, rpc, errBody, normalizeRoll } from '../../_lib/db.js';
 import { z } from 'zod';
 
 const lookupSchema = z.object({
@@ -44,11 +44,21 @@ export default requireAdmin(async function handler(req, res) {
     const raw = parsed.data.raw;
     const token = raw.startsWith('GOONJ:') ? raw.slice(6) : raw;
 
-    const result = await rpc('lookup_pass', { p_token: token });
-    if (!result.ok) {
-      return res.status(404).json(result);
+    const { data, error } = await db
+      .from('registrations')
+      .select('pass_token, name, roll_no, branch, status, attended_at, attended_by')
+      .eq('pass_token', token)
+      .single();
+
+    if (error || !data) {
+      return res.status(404).json(errBody('INVALID_QR', 'QR code not recognised.'));
     }
-    return res.status(200).json({ ...result, token });
+
+    return res.status(200).json({
+      ok:    true,
+      token: data.pass_token,
+      ...data,
+    });
   }
 
   // ── Mark attended ────────────────────────────────────────
@@ -92,7 +102,11 @@ export default requireAdmin(async function handler(req, res) {
       return res.status(404).json(errBody('NOT_FOUND', 'No registration found for this roll number.'));
     }
 
-    return res.status(200).json({ ok: true, ...data });
+    return res.status(200).json({
+      ok:    true,
+      token: data.pass_token,
+      ...data,
+    });
   }
 
   return res.status(422).json(errBody('VALIDATION_ERROR', 'action must be lookup, attend, or lookup_roll.'));

@@ -2,8 +2,8 @@
  * GET /api/admin/backup
  * JSON export of registrations + roll master for the active (or specified) event.
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
 import { z } from 'zod';
 
 const querySchema = z.object({

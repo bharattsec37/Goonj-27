@@ -3,8 +3,8 @@
  * Returns the current admin's profile. Also refreshes last_seen.
  * Protected by requireAdmin middleware.
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { errBody } from '../_lib/db.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { errBody } from '../../_lib/db.js';
 
 export default requireAdmin(async function handler(req, res) {
   if (req.method !== 'GET') {

@@ -2,9 +2,9 @@
  * POST /api/admin/logout
  * Clears the admin session cookie and writes an audit entry.
  */
-import { clearAdminCookie, verifyAdminCookie } from '../_lib/auth.js';
-import { appendAudit } from '../_lib/audit.js';
-import { errBody } from '../_lib/db.js';
+import { clearAdminCookie, verifyAdminCookie } from '../../_lib/auth.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { errBody } from '../../_lib/db.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -20,6 +20,6 @@ export default async function handler(req, res) {
     ).catch(() => {}); // don't block logout on audit failure
   }
 
-  clearAdminCookie(res);
+  clearAdminCookie(res, req);
   return res.status(200).json({ ok: true });
 }

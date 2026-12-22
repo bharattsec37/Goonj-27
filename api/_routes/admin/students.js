@@ -9,9 +9,9 @@
  *   q=search term (name or roll_no)
  *   event_id (optional, defaults to active event)
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
-import { paginationSchema } from '../_lib/schemas.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
+import { paginationSchema } from '../../_lib/schemas.js';
 import { z } from 'zod';
 
 const querySchema = paginationSchema.extend({

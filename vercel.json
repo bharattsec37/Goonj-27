@@ -1,9 +1,10 @@
 {
+  "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "regions": ["bom1"],
   "functions": {
-    "api/**/*.js": {
+    "api/*.js": {
       "maxDuration": 10
     }
   },
@@ -21,7 +22,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://drive.google.com https://docs.google.com https://*.supabase.co https://*.supabase.in; connect-src 'self' https://*.supabase.co https://*.supabase.in; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests; media-src 'self' blob:"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://drive.google.com https://docs.google.com https://*.supabase.co https://*.supabase.in; connect-src 'self' https://*.supabase.co https://*.supabase.in; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests; media-src 'self' blob:"
         }
       ]
     },
@@ -46,6 +47,11 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!api).*)", "destination": "/index.html" }
+    { "source": "/api/health", "destination": "/api/health.js" },
+    { "source": "/api/(.*)", "destination": "/api/index.js?__route=$1" },
+    {
+      "source": "/((?!api/|assets/|icons/|photos/|manifest\\.webmanifest|sw\\.js|workbox-|qr-scanner-worker\\.min\\.js|offline\\.html).*)",
+      "destination": "/index.html"
+    }
   ]
 }

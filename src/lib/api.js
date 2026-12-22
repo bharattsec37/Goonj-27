@@ -17,11 +17,15 @@ async function req(method, path, body) {
     if (body !== undefined) opts.body = JSON.stringify(body);
 
     const res = await fetch(BASE + path, opts);
-    let json;
-    try { json = await res.json(); } catch { json = {}; }
+    let json = null;
+    try { json = await res.json(); } catch { json = null; }
 
-    if (!res.ok && json.ok === undefined) {
-      json = { ok: false, code: 'HTTP_' + res.status, message: 'Server error. Please try again.' };
+    if (!json || typeof json.ok !== 'boolean') {
+      return {
+        ok: false,
+        code: !res.ok ? 'HTTP_' + res.status : 'INVALID_RESPONSE',
+        message: json?.message || 'Server error. Please try again.',
+      };
     }
     return json;
   } catch {

@@ -5,10 +5,10 @@
  * PATCH — toggle registration open/closed (any admin)
  * POST  — start a new event (super only, R10 / A7)
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
-import { appendAudit } from '../_lib/audit.js';
-import { eventSettingsSchema } from '../_lib/schemas.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { eventSettingsSchema } from '../../_lib/schemas.js';
 import { z } from 'zod';
 
 export default requireAdmin(async function handler(req, res) {

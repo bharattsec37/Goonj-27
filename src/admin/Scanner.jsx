@@ -12,40 +12,40 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { useAdmin } from './AdminApp.jsx';
 
 // API helpers (inline to avoid a circular import with api.js at chunk level)
+async function postScan(payload) {
+  try {
+    const r = await fetch('/api/admin/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload),
+    });
+    return await r.json();
+  } catch {
+    return { ok: false, code: 'NETWORK_ERROR', message: 'Network error. Check connection.' };
+  }
+}
+
 async function scanLookup(raw) {
-  const r = await fetch('/api/admin/scan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify({ action: 'lookup', raw }),
-  });
-  return r.json();
+  return postScan({ action: 'lookup', raw });
 }
 
 async function scanAttend(token) {
-  const r = await fetch('/api/admin/scan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify({ action: 'attend', token }),
-  });
-  return r.json();
+  return postScan({ action: 'attend', token });
 }
 
 async function scanLookupRoll(roll_no, event_id) {
-  const r = await fetch('/api/admin/scan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
-    body: JSON.stringify({ action: 'lookup_roll', roll_no, event_id }),
-  });
-  return r.json();
+  return postScan({ action: 'lookup_roll', roll_no, event_id });
 }
 
 async function getEventId() {
-  const r = await fetch('/api/admin/event', { credentials: 'same-origin' });
-  const d = await r.json();
-  return d.ok ? d.event.id : null;
+  try {
+    const r = await fetch('/api/admin/event', { credentials: 'same-origin' });
+    const d = await r.json();
+    return d.ok ? d.event.id : null;
+  } catch {
+    return null;
+  }
 }
 
 function fmt(ts) {
@@ -250,9 +250,10 @@ export default function Scanner() {
 
   // ── Approve ──────────────────────────────────────────────
   async function handleApprove() {
-    if (!student?.token) return;
+    const token = student?.token || student?.pass_token;
+    if (!token) return;
     setApproving(true);
-    const res = await scanAttend(student.token);
+    const res = await scanAttend(token);
     setApproving(false);
     if (res.ok) {
       setSuccess(student);

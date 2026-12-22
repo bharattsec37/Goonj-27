@@ -3,8 +3,8 @@
  * "Get my pass back". No per-IP rate limiting (R9).
  * Brute-force guard is per-roll in the DB (R6).
  */
-import { rpc, errBody } from './_lib/db.js';
-import { recoverSchema } from './_lib/schemas.js';
+import { rpc, errBody } from '../_lib/db.js';
+import { recoverSchema } from '../_lib/schemas.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

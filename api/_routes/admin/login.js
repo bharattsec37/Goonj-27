@@ -3,7 +3,7 @@
  * Admin authentication (R7).
  * Rate-limit: 5 failures / 15 min per (IP + Admin ID).
  */
-import { getDb, errBody } from '../_lib/db.js';
+import { getDb, errBody } from '../../_lib/db.js';
 import {
   checkPassword,
   setAdminCookie,
@@ -11,9 +11,9 @@ import {
   recordLoginFail,
   clearLoginFails,
   getIp,
-} from '../_lib/auth.js';
-import { appendAudit } from '../_lib/audit.js';
-import { adminLoginSchema } from '../_lib/schemas.js';
+} from '../../_lib/auth.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { adminLoginSchema } from '../../_lib/schemas.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -92,7 +92,7 @@ export default async function handler(req, res) {
   ]).catch(e => console.error('[login] post-login update:', e.message));
 
   await appendAudit(admin, 'ADMIN_LOGIN', { ip });
-  await setAdminCookie(res, { id: admin.id, name: admin.name, is_super: admin.is_super });
+  await setAdminCookie(res, { id: admin.id, name: admin.name, is_super: admin.is_super }, req);
 
   return res.status(200).json({
     ok:       true,

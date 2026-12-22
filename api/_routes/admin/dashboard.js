@@ -2,8 +2,8 @@
  * GET /api/admin/dashboard
  * Returns counters for the active event dashboard.
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
 
 export default requireAdmin(async function handler(req, res) {
   if (req.method !== 'GET') {

@@ -2,10 +2,10 @@
  * GET /api/admin/logs
  * Paginated audit log. Readable by all admins.
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { errBody } from '../_lib/db.js';
-import { getAuditPage } from '../_lib/audit.js';
-import { paginationSchema } from '../_lib/schemas.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { errBody } from '../../_lib/db.js';
+import { getAuditPage } from '../../_lib/audit.js';
+import { paginationSchema } from '../../_lib/schemas.js';
 
 export default requireAdmin(async function handler(req, res) {
   if (req.method !== 'GET') {

@@ -9,43 +9,56 @@ import { getDb, errBody } from './db.js';
 // ── Cookie config ────────────────────────────────────────────
 
 const COOKIE_MAX_AGE = 60 * 60 * 12; // 12 hours in seconds
+const LOCAL_DEV_JWT_FALLBACK = 'goonj-local-dev-only-jwt-secret-do-not-use-in-prod-0123456789abcdef';
 
 function cookieName() {
   return process.env.ADMIN_COOKIE_NAME || 'goonj_admin';
 }
 
 function jwtSecret() {
-  const s = process.env.JWT_SECRET;
+  const s = process.env.JWT_SECRET || (!process.env.VERCEL ? LOCAL_DEV_JWT_FALLBACK : '');
   if (!s) throw new Error('JWT_SECRET env var is not set');
   return new TextEncoder().encode(s);
 }
 
+function shouldUseSecureCookie(req) {
+  if (process.env.VERCEL) return true;
+  if (req?.headers?.['x-forwarded-proto'] === 'https') return true;
+  if (req?.socket?.encrypted) return true;
+  return false;
+}
+
 /** Set the admin session cookie on the response. */
-export async function setAdminCookie(res, payload) {
+export async function setAdminCookie(res, payload, req) {
   const token = await new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('12h')
     .sign(jwtSecret());
 
-  const cookieStr = [
+  const parts = [
     `${cookieName()}=${token}`,
     `Max-Age=${COOKIE_MAX_AGE}`,
     'Path=/',
     'HttpOnly',
-    'Secure',
     'SameSite=Strict',
-  ].join('; ');
+  ];
+  if (shouldUseSecureCookie(req)) parts.push('Secure');
 
-  res.setHeader('Set-Cookie', cookieStr);
+  res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 /** Clear the admin session cookie. */
-export function clearAdminCookie(res) {
-  res.setHeader(
-    'Set-Cookie',
-    `${cookieName()}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict`
-  );
+export function clearAdminCookie(res, req) {
+  const parts = [
+    `${cookieName()}=`,
+    'Max-Age=0',
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Strict',
+  ];
+  if (shouldUseSecureCookie(req)) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
 }
 
 /** Parse and verify the JWT cookie from the request. Returns payload or null. */
@@ -76,10 +89,6 @@ export async function checkPassword(plain, hash) {
 }
 
 // ── In-memory login rate limiter (R7) ───────────────────────
-// Key: "ip:adminId" → { fails, windowStart }
-// Resets after 15 min.
-// Note: in-process only — across function cold starts this resets,
-// which is acceptable (makes it more lenient, not less secure).
 const _loginAttempts = new Map();
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 min
@@ -134,9 +143,6 @@ export function getIp(req) {
  * Wraps a Vercel handler with admin-auth enforcement.
  * Verifies JWT cookie, checks admin is still active in DB.
  * Attaches req.admin = { id, name, is_super } on success.
- *
- * Usage:
- *   export default requireAdmin(async (req, res) => { ... });
  */
 export function requireAdmin(handler) {
   return async (req, res) => {
@@ -154,12 +160,14 @@ export function requireAdmin(handler) {
       .single();
 
     if (error || !admin || !admin.active) {
-      clearAdminCookie(res);
+      clearAdminCookie(res, req);
       return res.status(401).json(errBody('UNAUTHORIZED', 'Account inactive or not found.'));
     }
 
     // Refresh last_seen (fire-and-forget, non-blocking)
-    db.from('admins').update({ last_seen: new Date().toISOString() }).eq('id', admin.id).then(() => {});
+    Promise.resolve(
+      db.from('admins').update({ last_seen: new Date().toISOString() }).eq('id', admin.id)
+    ).catch(() => {});
 
     req.admin = admin;
     return handler(req, res);

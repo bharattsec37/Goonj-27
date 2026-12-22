@@ -3,8 +3,8 @@
  * Student registration. No per-IP rate limiting (R9 — college WiFi).
  * Calls the atomic register_student SQL RPC (R2).
  */
-import { rpc, errBody } from './_lib/db.js';
-import { registerSchema } from './_lib/schemas.js';
+import { rpc, errBody } from '../_lib/db.js';
+import { registerSchema } from '../_lib/schemas.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

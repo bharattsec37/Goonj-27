@@ -3,7 +3,7 @@
  * Returns ordered gallery items (photos + Drive links) for the student Gallery tab.
  * Public. CDN-safe (120 s).
  */
-import { getDb, errBody } from './_lib/db.js';
+import { getDb, errBody } from '../_lib/db.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {

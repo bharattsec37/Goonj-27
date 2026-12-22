@@ -2,13 +2,27 @@
  * api/_lib/db.js
  * Server-only Supabase client using the service-role key.
  * Never import this file from any browser/frontend code.
+ *
+ * On localhost (never on Vercel), if SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
+ * are not configured yet, transparently falls back to the local dev DB so the
+ * entire app works out of the box.
  */
 import { createClient } from '@supabase/supabase-js';
+import { getLocalDb } from './local-db.js';
 
 let _client = null;
 
-/** Returns a singleton supabase admin client. */
+/** True only during local development when Supabase env vars are not set. */
+export function isLocalMockMode() {
+  return !process.env.VERCEL && (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+/** Returns a singleton supabase admin client (or local mock DB in local dev). */
 export function getDb() {
+  if (isLocalMockMode()) {
+    return getLocalDb();
+  }
+
   if (_client) return _client;
 
   const url = process.env.SUPABASE_URL;

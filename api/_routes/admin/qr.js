@@ -6,10 +6,10 @@
  * PATCH  — set/increase pass limit (super only)
  * DELETE — reset a student's pass (admin)
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, rpc, errBody } from '../_lib/db.js';
-import { appendAudit } from '../_lib/audit.js';
-import { approveSchema, approveManySchema, passLimitSchema, resetPassSchema } from '../_lib/schemas.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, rpc, errBody } from '../../_lib/db.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { approveSchema, approveManySchema, passLimitSchema, resetPassSchema } from '../../_lib/schemas.js';
 import { z } from 'zod';
 
 const waitingQuerySchema = z.object({

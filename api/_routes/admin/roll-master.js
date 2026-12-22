@@ -6,10 +6,10 @@
  * DELETE — delete one row (body: {roll_no, event_id})
  *          delete ALL rows (body: {all: true, event_id, confirm: "DELETE ALL"})
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, normalizeRoll, errBody } from '../_lib/db.js';
-import { appendAudit } from '../_lib/audit.js';
-import { rollMasterRowSchema, rollMasterBulkSchema, paginationSchema } from '../_lib/schemas.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, normalizeRoll, errBody } from '../../_lib/db.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { rollMasterRowSchema, rollMasterBulkSchema, paginationSchema } from '../../_lib/schemas.js';
 import { z } from 'zod';
 
 const getSchema = paginationSchema.extend({

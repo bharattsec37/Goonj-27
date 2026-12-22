@@ -3,7 +3,7 @@
  * Returns the active event summary and branches list for the Audience tab.
  * No secrets. CDN-safe (60 s public cache).
  */
-import { getDb, errBody } from '../_lib/db.js';
+import { getDb, errBody } from '../../_lib/db.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {

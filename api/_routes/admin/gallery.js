@@ -5,10 +5,10 @@
  * POST   — add Drive link OR request a signed upload URL for a photo
  * DELETE — delete a gallery item (and its storage objects if photo)
  */
-import { requireAdmin } from '../_lib/auth.js';
-import { getDb, errBody } from '../_lib/db.js';
-import { appendAudit } from '../_lib/audit.js';
-import { galleryLinkSchema } from '../_lib/schemas.js';
+import { requireAdmin } from '../../_lib/auth.js';
+import { getDb, errBody } from '../../_lib/db.js';
+import { appendAudit } from '../../_lib/audit.js';
+import { galleryLinkSchema } from '../../_lib/schemas.js';
 import { z } from 'zod';
 
 const uploadRequestSchema = z.object({
@@ -84,7 +84,9 @@ export default requireAdmin(async function handler(req, res) {
       }
 
       // Insert the gallery_item row now (thumb_path/full_path stored; public URL set after upload)
-      const pubBase = `${process.env.SUPABASE_URL}/storage/v1/object/public/${BUCKET}/`;
+      const pubBase = process.env.SUPABASE_URL
+        ? `${process.env.SUPABASE_URL}/storage/v1/object/public/${BUCKET}/`
+        : '/local-uploads/';
       const { data: row, error: insErr } = await db
         .from('gallery_items')
         .insert({
@@ -127,7 +129,9 @@ export default requireAdmin(async function handler(req, res) {
 
     // Remove storage objects if photo
     if (item.kind === 'photo') {
-      const pubBase = `${process.env.SUPABASE_URL}/storage/v1/object/public/${BUCKET}/`;
+      const pubBase = process.env.SUPABASE_URL
+        ? `${process.env.SUPABASE_URL}/storage/v1/object/public/${BUCKET}/`
+        : '/local-uploads/';
       const toRemove = [];
       if (item.thumb_path?.startsWith(pubBase)) toRemove.push(item.thumb_path.slice(pubBase.length));
       if (item.full_path?.startsWith(pubBase))  toRemove.push(item.full_path.slice(pubBase.length));

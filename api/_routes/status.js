@@ -3,8 +3,8 @@
  * Waiting-screen polling: returns current status for a pass token.
  * No per-IP rate limit (R9). Called every ~45 s with jitter from the client.
  */
-import { rpc, errBody } from './_lib/db.js';
-import { statusSchema } from './_lib/schemas.js';
+import { rpc, errBody } from '../_lib/db.js';
+import { statusSchema } from '../_lib/schemas.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
