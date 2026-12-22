@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Goonj Pass — Offline</title>
+  <style>
+    :root {
+      --navy: #1b2a4a;
+      --text: #1a1a1a;
+      --muted: #555;
+      --bg: #fff;
+      --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+    }
+    .icon  { font-size: 4rem; margin-bottom: 16px; }
+    h1     { font-size: 1.4rem; font-weight: 800; color: var(--navy); margin-bottom: 8px; }
+    p      { color: var(--muted); font-size: 0.95rem; line-height: 1.6; max-width: 320px; }
+    .btn   {
+      display: inline-flex; align-items: center; justify-content: center;
+      margin-top: 24px; padding: 14px 28px;
+      background: var(--navy); color: #fff;
+      border: none; border-radius: 6px;
+      font-family: var(--font); font-size: 1rem; font-weight: 600;
+      cursor: pointer; min-height: 48px; text-decoration: none;
+    }
+    .pass-note {
+      margin-top: 24px; padding: 12px 16px;
+      background: #e8f0fe; border-radius: 6px;
+      font-size: 0.88rem; color: #174ea6; max-width: 320px;
+    }
+  </style>
+</head>
+<body>
+  <div class="icon">📵</div>
+  <h1>You're offline</h1>
+  <p>No internet connection right now. Check your WiFi or mobile data and try again.</p>
+
+  <div class="pass-note">
+    Already have your pass? Open the app — your QR pass works <strong>offline</strong>
+    and does not need internet to display.
+  </div>
+
+  <button class="btn" onclick="window.location.reload()">Try again</button>
+</body>
+</html>

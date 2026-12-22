@@ -1,0 +1,93 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig({
+  plugins: [
+    react(),
+
+    VitePWA({
+      registerType: 'prompt',
+      strategies: 'generateSW',
+
+      workbox: {
+        // Precache app shell only — exclude admin chunk and qr-scanner worker (served from /public)
+        globPatterns: ['**/*.{html,js,css,ico,svg}'],
+        globIgnores:  ['**/admin-*.js', '**/qr-scanner*'],
+
+        // Offline navigation fallback
+        navigateFallback: '/offline.html',
+        navigateFallbackDenylist: [/^\/api\//],
+
+        runtimeCaching: [
+          // Network-first for public API
+          {
+            urlPattern: /^\/api\/public\//,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'api-public',
+              networkTimeoutSeconds: 5,
+              expiration: { maxEntries: 10, maxAgeSeconds: 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          // Gallery images from Supabase storage — CacheFirst, 60 entries, 30 days
+          {
+            urlPattern: /\/storage\/v1\/object\/public\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'gallery-images',
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          // Static photos in /photos/
+          {
+            urlPattern: /\/photos\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'static-photos',
+              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+
+        skipWaiting:  false,
+        clientsClaim: false,
+      },
+
+      manifest: {
+        name:             'Goonj Pass',
+        short_name:       'Goonj',
+        description:      'QR entry pass — Goonj Around the World cultural fest',
+        start_url:        '/',
+        scope:            '/',
+        display:          'standalone',
+        orientation:      'portrait',
+        theme_color:      '#1b2a4a',
+        background_color: '#ffffff',
+        lang:             'en',
+        icons: [
+          { src: '/icons/icon-192.png',          sizes: '192x192', type: 'image/png', purpose: 'any'      },
+          { src: '/icons/icon-512.png',          sizes: '512x512', type: 'image/png', purpose: 'any'      },
+          { src: '/icons/icon-maskable-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+
+      devOptions: { enabled: false },
+    }),
+  ],
+
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/src/admin/')) return 'admin';
+        },
+      },
+    },
+    chunkSizeWarningLimit: 500,
+  },
+});
