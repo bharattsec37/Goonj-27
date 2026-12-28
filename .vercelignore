@@ -1,0 +1,13 @@
+.env
+.env.*
+backend/.env
+backend/.env.*
+backend/config/*.local.json
+backend/config/admin-credentials.local.json
+backend/test
+backend/db
+backend/scripts
+docs
+playwright-report
+test-results
+*.md

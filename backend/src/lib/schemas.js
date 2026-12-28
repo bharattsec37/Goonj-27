@@ -1,0 +1,144 @@
+import { z } from 'zod';
+
+const text = (label, max) =>
+  z.string({ required_error: `${label} is required` }).trim().min(1, `${label} is required`).max(max);
+
+const id = z.coerce.number().int().positive();
+
+/** Roll no: trimmed, inner spaces removed, upper-cased, 3-12 letters/digits (R1). */
+export const rollNo = z
+  .string({ required_error: 'Roll number is required' })
+  .transform((s) => s.trim().replace(/\s+/g, '').toUpperCase())
+  .pipe(
+    z
+      .string()
+      .min(3, 'Roll number must be at least 3 characters')
+      .max(12, 'Roll number must be at most 12 characters')
+      .regex(/^[A-Z0-9]+$/, 'Roll number may only contain letters and digits'),
+  );
+
+const password = z.string().min(12, 'Password must be at least 12 characters').max(200);
+
+// ── Public ──────────────────────────────────────────────────
+export const registerBody = z.object({
+  event_id: id,
+  name: text('Name', 120),
+  branch: text('Branch', 100),
+  roll_no: rollNo,
+});
+export const recoverBody = z.object({ roll_no: rollNo, name: text('Name', 120), event_id: id });
+export const statusBody = z.object({ token: text('Token', 64) });
+
+// ── Admin session ───────────────────────────────────────────
+export const loginBody = z.object({ id: text('Admin ID', 60), password: text('Password', 200) });
+
+// ── Shared query shapes ─────────────────────────────────────
+export const pageQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  q: z.string().trim().max(100).optional(),
+  event_id: id.optional(),
+});
+export const studentsQuery = pageQuery.extend({
+  type: z.enum(['registered', 'attended']).default('registered'),
+});
+export const exportQuery = z.object({
+  type: z.enum(['registered', 'attended']).default('registered'),
+  format: z.enum(['docx', 'csv']).default('csv'),
+  event_id: id.optional(),
+});
+export const eventIdQuery = z.object({ event_id: id.optional() });
+
+// ── Admins ──────────────────────────────────────────────────
+export const addAdminBody = z
+  .object({
+    id: text('Admin ID', 60).regex(/^[A-Za-z0-9_-]+$/, 'ID may only contain letters, digits, _ and -'),
+    name: text('Name', 120),
+  })
+  .strict();
+export const adminsPostBody = z.union([
+  z.object({ new_password: password }).strict(),
+  z.object({ new_super_password: password }).strict(),
+  addAdminBody,
+]);
+export const setActiveBody = z.object({ id: text('Admin ID', 60), active: z.boolean() });
+
+// ── Queue (limit / waiting / reset) ─────────────────────────
+export const approveBody = z.union([
+  z.object({ reg_id: z.string().uuid('Invalid registration ID') }),
+  z.object({ reg_ids: z.array(z.string().uuid()).min(1).max(100) }),
+]);
+export const passLimitBody = z.object({ event_id: id, pass_limit: z.coerce.number().int().min(1) });
+export const resetPassBody = z.object({ roll_no: rollNo, event_id: id });
+
+// ── Roll master ─────────────────────────────────────────────
+const rollRow = z.object({ roll_no: rollNo, name: z.string().trim().max(120).optional().nullable() });
+export const rollMasterPostBody = z.union([
+  z.object({ rows: z.array(rollRow).min(1).max(2000), event_id: id }),
+  rollRow.extend({ event_id: id }),
+]);
+export const rollMasterDeleteBody = z.union([
+  z.object({ all: z.literal(true), event_id: id, confirm: z.literal('DELETE ALL') }),
+  z.object({ roll_no: rollNo, event_id: id }),
+]);
+
+// ── Gallery ─────────────────────────────────────────────────
+const sort = z.coerce.number().int().default(0);
+export const galleryPostBody = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('link'),
+    title: text('Title', 200),
+    sort,
+    url: z
+      .string()
+      .url('Must be a valid URL')
+      .refine(
+        (u) => u.startsWith('https://drive.google.com') || u.startsWith('https://docs.google.com'),
+        'Only https://drive.google.com or https://docs.google.com links are allowed',
+      ),
+  }),
+  z.object({
+    kind: z.literal('photo'),
+    title: text('Title', 200),
+    sort,
+    thumb_name: z.string().min(1).max(200),
+    full_name: z.string().min(1).max(200),
+  }),
+]);
+export const galleryDeleteBody = z.object({ id });
+
+// ── Event and branches ──────────────────────────────────────
+const eventDetails = {
+  name: text('Event name', 200).optional(),
+  event_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+    .optional(),
+  venue: text('Venue', 300).optional(),
+};
+export const eventPatchBody = z
+  .object({ event_id: id, registration_open: z.boolean().optional(), ...eventDetails })
+  .refine(
+    (b) => ['registration_open', 'name', 'event_date', 'venue'].some((k) => b[k] !== undefined),
+    'Nothing to update',
+  );
+export const newEventBody = z.object({
+  name: text('Event name', 200),
+  event_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  venue: text('Venue', 300),
+  pass_limit: z.coerce.number().int().min(1),
+});
+export const branchPostBody = z.object({ name: text('Branch name', 100) });
+export const branchPatchBody = z.union([
+  z.object({ order: z.array(id).min(1).max(100) }),
+  z
+    .object({ id, name: text('Branch name', 100).optional(), active: z.boolean().optional() })
+    .refine((b) => b.name !== undefined || b.active !== undefined, 'Nothing to update'),
+]);
+
+// ── Scanner ─────────────────────────────────────────────────
+export const scanBody = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('lookup'), raw: text('QR text', 200) }),
+  z.object({ action: z.literal('attend'), token: text('Token', 64) }),
+  z.object({ action: z.literal('lookup_roll'), roll_no: rollNo, event_id: id }),
+]);

@@ -1,0 +1,159 @@
+import { conflict, forbidden, fromRpcFailure, notFound } from '../lib/errors.js';
+
+export function createEventService({ repositories }) {
+  const { events, branches, registrations, rollMaster, gallery, audit } = repositories;
+
+  return {
+    async getDashboard() {
+      const event = await events.getActive();
+      if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event found.');
+      const counts = await registrations.counts(event.id);
+      return {
+        ok: true,
+        event: {
+          id: event.id,
+          name: event.name,
+          event_date: event.event_date,
+          venue: event.venue,
+          pass_limit: event.pass_limit,
+          registration_open: event.registration_open,
+        },
+        counters: {
+          ...counts,
+          limit: event.pass_limit,
+        },
+      };
+    },
+
+    async getActiveEvent() {
+      const event = await events.getActive();
+      if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event found.');
+      return { ok: true, event };
+    },
+
+    async updateEvent(admin, body) {
+      const { event_id: eventId, registration_open: regOpen, name, event_date: eventDate, venue } = body;
+      const editingDetails = name !== undefined || eventDate !== undefined || venue !== undefined;
+      if (editingDetails && !admin.is_super) {
+        throw forbidden('Only Super Admin can edit event details.');
+      }
+
+      const existing = await events.getById(eventId);
+      if (!existing) throw notFound('NOT_FOUND', 'Event not found.');
+
+      const patch = {};
+      if (regOpen !== undefined) patch.registration_open = regOpen;
+      if (name !== undefined) patch.name = name;
+      if (eventDate !== undefined) patch.event_date = eventDate;
+      if (venue !== undefined) patch.venue = venue;
+
+      await events.update(eventId, patch);
+
+      if (regOpen !== undefined) {
+        await audit.append(admin, regOpen ? 'OPEN_REGISTRATION' : 'CLOSE_REGISTRATION', {
+          event_id: eventId,
+        });
+      }
+      if (editingDetails) {
+        await audit.append(admin, 'EDIT_EVENT_DETAILS', {
+          event_id: eventId,
+          ...(name !== undefined ? { name } : {}),
+          ...(eventDate !== undefined ? { event_date: eventDate } : {}),
+          ...(venue !== undefined ? { venue } : {}),
+        });
+      }
+
+      const updated = await events.getById(eventId);
+      return {
+        ok: true,
+        registration_open: updated.registration_open,
+        event: updated,
+      };
+    },
+
+    async startNewEvent(admin, { name, event_date: eventDate, venue, pass_limit: passLimit }) {
+      const result = await events.startNew({
+        name,
+        eventDate,
+        venue,
+        passLimit,
+        admin,
+      });
+      if (!result.ok) throw fromRpcFailure(result);
+      return { ok: true, event_id: result.event_id };
+    },
+
+    async listBranches() {
+      const items = await branches.listAll();
+      return { ok: true, branches: items };
+    },
+
+    async createBranch(admin, { name }) {
+      try {
+        const created = await branches.create(name);
+        await audit.append(admin, 'ADD_BRANCH', { id: created.id, name });
+        return { ok: true, id: created.id };
+      } catch (err) {
+        if (err.code === '23505') {
+          throw conflict('DUPLICATE_BRANCH', `Branch "${name}" already exists.`);
+        }
+        throw err;
+      }
+    },
+
+    async updateBranches(admin, body) {
+      if ('order' in body) {
+        await Promise.all(
+          body.order.map((branchId, index) => branches.update(branchId, { sort: index + 1 })),
+        );
+        await audit.append(admin, 'REORDER_BRANCHES', { order: body.order });
+        return { ok: true };
+      }
+
+      const patch = {};
+      if (body.name !== undefined) patch.name = body.name;
+      if (body.active !== undefined) patch.active = body.active;
+
+      try {
+        await branches.update(body.id, patch);
+      } catch (err) {
+        if (err.code === '23505') {
+          throw conflict('DUPLICATE_BRANCH', `Branch "${body.name}" already exists.`);
+        }
+        throw err;
+      }
+      await audit.append(admin, 'UPDATE_BRANCH', { id: body.id, ...patch });
+      return { ok: true };
+    },
+
+    async buildBackup(admin, { event_id: queryEventId }) {
+      const event = queryEventId ? await events.getById(queryEventId) : await events.getActive();
+      if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event.');
+
+      const [regRows, rollRows, branchRows, galleryRows] = await Promise.all([
+        registrations.backupRows(event.id),
+        rollMaster.exportRows(event.id),
+        branches.listAll(),
+        gallery.listAll(),
+      ]);
+
+      await audit.append(admin, 'DOWNLOAD_BACKUP', { event_id: event.id });
+
+      const datePart = new Date().toISOString().slice(0, 10);
+      return {
+        filename: `goonj-backup-event${event.id}-${datePart}.json`,
+        payload: {
+          schema_version: 1,
+          sensitive_notice:
+            'CONFIDENTIAL: Contains active QR pass_token secrets. Store encrypted and never share publicly.',
+          exported_at: new Date().toISOString(),
+          event,
+          branches: branchRows,
+          registrations: regRows,
+          roll_master: rollRows,
+          gallery_items: galleryRows,
+        },
+      };
+    },
+  };
+}

@@ -15,7 +15,7 @@ Replace physical passes. Students register in an installable PWA and get a QR pa
 
 ## Fixed stack (do not change)
 
-Vite + React (JavaScript, no TypeScript), react-router, plain CSS with CSS variables, vite-plugin-pwa (Workbox), qr-code-styling OR qrcode for styled QR (pick the smaller one that supports rounded dots and a center logo), qr-scanner (scan), Vercel serverless functions in /api (Node 20, region bom1), Supabase Postgres (Mumbai) accessed ONLY via supabase-js with the service-role key in server code ONLY, zod, bcryptjs, jose (JWT), docx (generate .docx on the server).
+Vite + React (JavaScript, no TypeScript), react-router, plain CSS with CSS variables, vite-plugin-pwa (Workbox), qr-code-styling OR qrcode for styled QR (pick the smaller one that supports rounded dots and a center logo), qr-scanner (scan), Express backend on Node 22 LTS deployed on Vercel (region bom1), Supabase Postgres (Mumbai) accessed ONLY via supabase-js with the service-role key in server code ONLY, zod, bcryptjs, jose (JWT), docx (generate .docx on the server).
 
 ## Users
 
@@ -61,7 +61,7 @@ QR must look unique and branded, NOT the plain black-and-white default: rounded 
 
 A0 Login: Admin ID + common Password. On success a signed httpOnly cookie (12h). Panel top shows "Logged in as <Name>". Dashboard counters: Registered, Passes issued, Waiting, Attended, Limit.
 
-A1 "Admin access": table of admin IDs with Name, Active, Last login, Online-now (last seen under 10 min). Super Admin can add (ID + Name), remove (deactivate) IDs, and change the common password. All admins share the same password; each has own ID and name so everyone can see who is logged in.
+A1 "Admin access": table of admin IDs with Name, Active, Last login, Online-now (last seen under 10 min). Super Admin can add regular admin IDs (ID + Name), remove (deactivate) IDs, change the common regular-admin password, and change the separate Super Admin password. All regular admins share the common admin password; Super Admins authenticate with a separate Super Admin password and are created only through the provisioning script.
 
 A2 "Students data": (a) Registered students: searchable paged table + Download .docx (also CSV). (b) Attended students: same, with attended time and "entered by" admin name.
 
@@ -119,7 +119,7 @@ R8 Every admin write is recorded in audit_log.
 
 R9 Public endpoints must NOT rate-limit per IP (college WiFi shares one IP).
 
-R10 Only Super Admin can add/remove admins, change password, start a new event.
+R10 Only Super Admin can add/remove regular admins, change the common admin password or the separate Super Admin password, increase the pass limit, edit event details, manage branches, or start a new event.
 
 ## Security
 

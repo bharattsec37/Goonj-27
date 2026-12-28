@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Lint, Build, Fake-DB Unit/HTTP & Real Postgres SQL
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_ephemeral_pg_password
+          POSTGRES_DB: goonj_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d goonj_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify local credentials file is gitignored
+        run: git check-ignore -q backend/config/admin-credentials.local.json
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build frontend PWA & scan bundle for secrets
+        run: npm run build
+
+      - name: Run unit & fake-repository HTTP contract tests (not DB evidence)
+        run: npm test
+
+      - name: Run real Postgres migration, RLS/privilege & 600-concurrency SQL tests
+        env:
+          PG_TEST_URL: postgresql://postgres:ci_ephemeral_pg_password@localhost:5432/goonj_test
+          ALLOW_DESTRUCTIVE_TESTS: 'yes'
+        run: npm run test:sql

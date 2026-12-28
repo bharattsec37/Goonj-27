@@ -1,6 +1,15 @@
 node_modules
-.env
 dist
+frontend/dist
 .vercel
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/config/admin-credentials.local.json
+backend/config/*.local.json
+playwright-report
+test-results
 .local-dev-db.json
-public/local-uploads
