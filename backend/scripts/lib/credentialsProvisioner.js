@@ -2,6 +2,19 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { hashPassword, isBcryptHash, verifyPassword } from '../../src/lib/passwords.js';
 
+export function formatProvisionFailure(err) {
+  const msg = String(err?.message ?? err ?? '');
+  if (/permission denied/i.test(msg) || err?.code === '42501') {
+    return (
+      `${msg}\n` +
+      '  Hint: Check two things:\n' +
+      '    1) SUPABASE_SERVICE_ROLE_KEY in backend/.env is your Secret / service_role key (sb_secret_...), NOT the publishable/anon key (sb_publishable_...).\n' +
+      '    2) Migration backend/db/migrations/004_table_grants.sql has been run in the Supabase SQL Editor (grants SELECT/INSERT/UPDATE/DELETE on public tables to service_role).'
+    );
+  }
+  return msg;
+}
+
 export class CredentialsSetupError extends Error {
   constructor(code, message) {
     super(message);
@@ -51,10 +64,10 @@ export function validatePasswordStrength(password, label, accountId = '') {
       `${label}: placeholder or dummy password rejected. Choose a real strong password.`,
     );
   }
-  if (password.length < 12 || password.length > 200) {
+  if (password.length < 8 || password.length > 16) {
     throw new CredentialsSetupError(
       'WEAK_PASSWORD',
-      `${label}: password must be between 12 and 200 characters.`,
+      `${label}: password must be between 8 and 16 characters.`,
     );
   }
   if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
@@ -79,8 +92,8 @@ export function readCredentialsFile(filePath, fallbackPaths = []) {
     throw new CredentialsSetupError(
       'MISSING_CREDENTIALS_FILE',
       'Admin credentials JSON file not found.\n' +
-        'Copy backend/config/admin-credentials.example.json to backend/config/admin-credentials.json ' +
-        '(or backend/config/admin-credentials.local.json) and fill in real passwords.',
+      'Copy backend/config/admin-credentials.example.json to backend/config/admin-credentials.json ' +
+      '(or backend/config/admin-credentials.local.json) and fill in real passwords.',
     );
   }
 
@@ -204,7 +217,7 @@ export async function provisionCredentials({ config, db, allowOverwrite = false 
     throw new CredentialsSetupError(
       'CREDENTIALS_ALREADY_EXIST',
       'Existing admin credentials are already present in the database.\n' +
-        'Refusing to overwrite silently. Re-run with --update to confirm credential updates.',
+      'Refusing to overwrite silently. Re-run with --update to confirm credential updates.',
     );
   }
 

@@ -26,14 +26,16 @@ Supabase Free permits 2 active projects simultaneously. Never run automated or l
 1. In Supabase Dashboard, click **New project** twice (or start with `dev`):
    - `goonj-dev` — Region: **South Asia (Mumbai) `ap-south-1`**
    - `goonj-prod` — Region: **South Asia (Mumbai) `ap-south-1`** (matches Vercel function region `bom1`)
-2. In **each** project, open **SQL Editor → New query** and execute the migrations **in exact numerical order**:
+2. In **each** project, open **SQL Editor → New query** and execute the four migrations **in exact numerical order**:
    1. `backend/db/migrations/001_init.sql` (tables, indexes, RLS enabled with zero policies, seed rows, core RPCs)
    2. `backend/db/migrations/002_security_and_storage.sql` (revokes `PUBLIC`/`anon`/`authenticated` execution on all functions, grants `service_role`, sets default privileges, fixes `pgcrypto` `search_path`, creates public `gallery` bucket with 256 KiB & image MIME limits)
    3. `backend/db/migrations/003_hardening_and_features.sql` (explicit `search_path` on all functions, `branches.active`, single-active-event index, normalized roll CHECK constraints, persistent `login_attempts` limiter, separate `super_password_hash` + `pwd_version` session invalidation, atomic `start_new_event` RPC)
+   4. `backend/db/migrations/004_table_grants.sql` (**required before running `provision` or starting the backend** — Supabase projects can leave newly created `public` tables without `SELECT/INSERT/UPDATE/DELETE` grants for `service_role` while leaving `TRUNCATE` on `anon`/`authenticated`, which otherwise causes `"permission denied for table settings"`; `004` revokes all table/sequence privileges from `PUBLIC`, `anon`, and `authenticated`, grants table CRUD + sequence `USAGE/SELECT` strictly to `service_role`, and sets matching `ALTER DEFAULT PRIVILEGES` for future objects)
 3. Paste and run `docs/verify.sql` (read-only). Confirm:
    - Query 1: every function has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`.
    - Query 2: all 11 tables have `rls_enabled = true` and `policy_count = 0`.
-   - Query 3: `gallery` bucket exists (`public = true`, `file_size_limit = 262144`, `allowed_mime_types = {image/webp,image/jpeg,image/png}`).
+   - Query 3: all 11 tables have `service_role_has_crud = true`, `anon_has_any_privilege = false`, and `authenticated_has_any_privilege = false`.
+   - Query 4: `gallery` bucket exists (`public = true`, `file_size_limit = 262144`, `allowed_mime_types = {image/webp,image/jpeg,image/png}`).
 
 ---
 

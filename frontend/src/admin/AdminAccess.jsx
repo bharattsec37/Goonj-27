@@ -71,8 +71,8 @@ export default function AdminAccess() {
 
   async function handleChangeCommonPw(e) {
     e.preventDefault();
-    if (newAdminPw.length < 12) {
-      setBanner({ type: 'error', msg: 'Common password must be at least 12 characters.' });
+    if (newAdminPw.length < 8) {
+      setBanner({ type: 'error', msg: 'Common password must be at least 8 characters.' });
       return;
     }
     if (
@@ -98,8 +98,8 @@ export default function AdminAccess() {
 
   async function handleChangeSuperPw(e) {
     e.preventDefault();
-    if (newSuperPw.length < 12) {
-      setBanner({ type: 'error', msg: 'Super Admin password must be at least 12 characters.' });
+    if (newSuperPw.length < 8) {
+      setBanner({ type: 'error', msg: 'Super Admin password must be at least 8 characters.' });
       return;
     }
     if (
@@ -245,7 +245,7 @@ export default function AdminAccess() {
           <form className="stack-sm" onSubmit={handleChangeCommonPw} noValidate>
             <div className="form-group">
               <label className="form-label" htmlFor="new-admin-pw">
-                New common password (min 12 chars)
+                New common password (min 8 chars)
               </label>
               <input
                 id="new-admin-pw"
@@ -260,7 +260,7 @@ export default function AdminAccess() {
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={changingAdminPw || newAdminPw.length < 12}
+              disabled={changingAdminPw || newAdminPw.length < 8}
             >
               {changingAdminPw ? 'Changing…' : 'Change common password'}
             </button>
@@ -278,7 +278,7 @@ export default function AdminAccess() {
           <form className="stack-sm" onSubmit={handleChangeSuperPw} noValidate>
             <div className="form-group">
               <label className="form-label" htmlFor="new-super-pw">
-                New Super Admin password (min 12 chars)
+                New Super Admin password (min 8 chars)
               </label>
               <input
                 id="new-super-pw"
@@ -293,7 +293,7 @@ export default function AdminAccess() {
             <button
               type="submit"
               className="btn btn-secondary"
-              disabled={changingSuperPw || newSuperPw.length < 12}
+              disabled={changingSuperPw || newSuperPw.length < 8}
             >
               {changingSuperPw ? 'Changing…' : 'Change Super Admin password'}
             </button>

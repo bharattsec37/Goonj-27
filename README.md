@@ -31,7 +31,7 @@ frontend/                        Vite + React PWA (student app + lazy /admin bun
 backend/                         Node 22 + Express 5 API
   .env.example                   Required server & dev-test environment variables
   config/admin-credentials.example.json
-  db/migrations/                 001_init.sql, 002_security_and_storage.sql, 003_hardening_and_features.sql
+  db/migrations/                 001_init.sql, 002_security_and_storage.sql, 003_hardening_and_features.sql, 004_table_grants.sql
   scripts/                       provision-admins.js, set-admin-password.mjs, restore-backup.mjs, load/concurrency tests
   src/{config,lib,middleware,repositories,services,routes}/
   test/{unit,http,sql,supabase,fakes}/

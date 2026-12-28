@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   CredentialsSetupError,
+  formatProvisionFailure,
   provisionCredentials,
   readCredentialsFile,
   validateCredentialsConfig,
@@ -79,13 +80,13 @@ function makeInMemoryProvisionDb({ preSeeded = false } = {}) {
 
 const validSample = () => ({
   admins: [
-    { id: 'ADMIN01', name: 'Gate Scanner One', password: 'GatePass#2026Secure' },
-    { id: 'ADMIN02', name: 'Gate Scanner Two', password: 'GatePass#2026Secure' },
+    { id: 'ADMIN01', name: 'Gate Scanner One', password: 'GatePass#2026' },
+    { id: 'ADMIN02', name: 'Gate Scanner Two', password: 'GatePass#2026' },
   ],
   superAdmin: {
     id: 'SUPER01',
     name: 'System Super Admin',
-    password: 'SuperVault#2026Unique',
+    password: 'SuperVault#2026',
   },
 });
 
@@ -134,7 +135,7 @@ describe('Centralized Admin Credential Configuration (Section 7.8)', () => {
 
   it('rejects files where regular admins have different passwords (single common password rule)', () => {
     const cfg = validSample();
-    cfg.admins[1].password = 'DifferentPass#2026A';
+    cfg.admins[1].password = 'OtherPass#2026';
     expect(() => validateCredentialsConfig(cfg)).toThrowError(
       /exact same common password/i,
     );
@@ -158,17 +159,17 @@ describe('Centralized Admin Credential Configuration (Section 7.8)', () => {
     expect(isBcryptHash(db.settings.get('super_password_hash'))).toBe(true);
     expect(db.settings.get('admin_password_hash')).not.toBe(parsed.commonAdminPassword);
     expect(db.settings.get('super_password_hash')).not.toBe(parsed.superAdminPassword);
-    expect(await verifyPassword('GatePass#2026Secure', db.settings.get('admin_password_hash'))).toBe(
+    expect(await verifyPassword('GatePass#2026', db.settings.get('admin_password_hash'))).toBe(
       true,
     );
     expect(
-      await verifyPassword('SuperVault#2026Unique', db.settings.get('super_password_hash')),
+      await verifyPassword('SuperVault#2026', db.settings.get('super_password_hash')),
     ).toBe(true);
 
     // Audit entry must not contain passwords or hashes
     const auditJson = JSON.stringify(db.audit);
-    expect(auditJson).not.toContain('GatePass#2026Secure');
-    expect(auditJson).not.toContain('SuperVault#2026Unique');
+    expect(auditJson).not.toContain('GatePass#2026');
+    expect(auditJson).not.toContain('SuperVault#2026');
     expect(auditJson).not.toContain('$2a$');
     expect(auditJson).not.toContain('$2b$');
 
@@ -182,6 +183,12 @@ describe('Centralized Admin Credential Configuration (Section 7.8)', () => {
     expect(updated.mode).toBe('updated');
     expect(db.settings.get('admin_pwd_version')).toBe('3');
     expect(db.settings.get('super_pwd_version')).toBe('3');
+  });
+
+  it('prints an actionable hint mentioning SUPABASE_SERVICE_ROLE_KEY and migration 004 on permission denied', () => {
+    const hint = formatProvisionFailure(new Error('Failed reading settings: permission denied for table settings'));
+    expect(hint).toContain('SUPABASE_SERVICE_ROLE_KEY');
+    expect(hint).toContain('004_table_grants.sql');
   });
 
   it('confirms real admin credential JSON files and backend/.env are gitignored and untracked', () => {

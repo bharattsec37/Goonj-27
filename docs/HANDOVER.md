@@ -31,13 +31,14 @@ Supabase Free allows **2 active projects**, which fits `goonj-dev` + `goonj-prod
 
 1. Open `https://supabase.com/dashboard` → **New project**.
 2. Create `goonj-prod` (and optionally `goonj-dev` for testing) in region **South Asia (Mumbai) — `ap-south-1`**.
-3. In **SQL Editor → New query**, paste and run these three files **in exact order**:
+3. In **SQL Editor → New query**, paste and run these four files **in exact order**:
    1. `backend/db/migrations/001_init.sql`
    2. `backend/db/migrations/002_security_and_storage.sql`
    3. `backend/db/migrations/003_hardening_and_features.sql`
+   4. `backend/db/migrations/004_table_grants.sql`
 4. Paste and run `docs/verify.sql` (read-only). Confirm:
    - Every function row has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`.
-   - Every table row has `rls_enabled = true` and `policy_count = 0`.
+   - Every table row has `rls_enabled = true`, `policy_count = 0`, `service_role_has_crud = true`, and `anon_has_any_privilege = false` / `authenticated_has_any_privilege = false`.
    - Bucket `gallery` exists with `public = true` and `file_size_limit = 262144`.
 
 ### 3. Configure `backend/.env` Locally (5 min)

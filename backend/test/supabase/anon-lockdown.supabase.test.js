@@ -1,9 +1,12 @@
 /**
  * backend/test/supabase/anon-lockdown.supabase.test.js
  *
- * Calls EVERY Goonj database RPC using the publishable (anon) key against
- * the configured DEV Supabase project and asserts permission denied on all of them,
- * plus verifies direct table reads return zero rows / permission denied under RLS.
+ * Verifies against the configured DEV Supabase project that:
+ *   1. Every Goonj database RPC rejects the publishable (anon) key with permission denied.
+ *   2. Every public table denies anon SELECT, INSERT, UPDATE, and DELETE privileges
+ *      (enforced by 004_table_grants.sql REVOKE ALL + RLS with zero policies).
+ *   3. When TEST_SUPABASE_SERVICE_ROLE_KEY is provided, service_role has data access
+ *      on every public table (verifying 004_table_grants.sql GRANT to service_role).
  *
  * Runs ONLY when ALLOW_DESTRUCTIVE_TESTS=yes, TEST_SUPABASE_URL,
  * TEST_SUPABASE_PUBLISHABLE_KEY, and DEV_PROJECT_URL are set in backend/.env.
@@ -23,6 +26,7 @@ if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
 
 const url = process.env.TEST_SUPABASE_URL;
 const anonKey = process.env.TEST_SUPABASE_PUBLISHABLE_KEY;
+const serviceKey = process.env.TEST_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 const ready = Boolean(url && anonKey && process.env.ALLOW_DESTRUCTIVE_TESTS === 'yes');
 
 if (!ready) {
@@ -48,7 +52,10 @@ const RPC_CALLS = [
   ],
   ['mark_attended', { p_token: 'fake', p_admin_id: 'SUPER01', p_admin_name: 'Forged' }],
   ['lookup_pass', { p_token: 'fake' }],
-  ['set_pass_limit', { p_event_id: 1, p_limit: 9999, p_admin_id: 'SUPER01', p_admin_name: 'Forged' }],
+  [
+    'set_pass_limit',
+    { p_event_id: 1, p_limit: 9999, p_admin_id: 'SUPER01', p_admin_name: 'Forged' },
+  ],
   ['reset_pass', { p_roll_no: '123456', p_event_id: 1, p_admin_id: 'SUPER01', p_admin_name: 'Forged' }],
   [
     'start_new_event',
@@ -80,12 +87,18 @@ const TABLES = [
   'login_attempts',
 ];
 
-describeSupabase('Dev Supabase Anon/Publishable Key Lockdown Verification', () => {
+describeSupabase('Dev Supabase Anon/Publishable Key Lockdown & Table Grant Verification', () => {
   assertDestructiveAllowed({ targetUrl: url });
 
   const anonClient = createClient(url, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
+
+  const serviceClient = serviceKey
+    ? createClient(url, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      })
+    : null;
 
   it.each(RPC_CALLS)('denies anon execution of RPC %s', async (fnName, params) => {
     const { data, error } = await anonClient.rpc(fnName, params);
@@ -94,12 +107,30 @@ describeSupabase('Dev Supabase Anon/Publishable Key Lockdown Verification', () =
     expect(error.code === '42501' || /permission denied|not found/i.test(error.message)).toBe(true);
   });
 
-  it.each(TABLES)('blocks anon read access to table %s via RLS', async (table) => {
-    const { data, error } = await anonClient.from(table).select('*').limit(5);
-    if (error) {
-      expect(/permission denied/i.test(error.message)).toBe(true);
-    } else {
-      expect(data).toEqual([]);
-    }
-  });
+  it.each(TABLES)(
+    'denies anon table privileges (SELECT and DELETE) on public.%s (004_table_grants.sql)',
+    async (table) => {
+      const readRes = await anonClient.from(table).select('*').limit(1);
+      expect(readRes.data).toBeNull();
+      expect(readRes.error).toBeTruthy();
+      expect(
+        readRes.error.code === '42501' || /permission denied/i.test(readRes.error.message),
+      ).toBe(true);
+
+      const delRes = await anonClient.from(table).delete().neq('id', '-1');
+      expect(delRes.error).toBeTruthy();
+      expect(
+        delRes.error.code === '42501' || /permission denied/i.test(delRes.error.message),
+      ).toBe(true);
+    },
+  );
+
+  const itWithServiceRole = serviceClient ? it.each(TABLES) : it.skip.each(TABLES);
+  itWithServiceRole(
+    'grants service_role table data privileges on public.%s (004_table_grants.sql)',
+    async (table) => {
+      const { error } = await serviceClient.from(table).select('*', { head: true, count: 'exact' });
+      expect(error).toBeNull();
+    },
+  );
 });

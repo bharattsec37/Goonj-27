@@ -6,6 +6,7 @@ import { EnvError, loadDbEnv } from '../src/config/env.js';
 import { createDb } from '../src/repositories/index.js';
 import {
   CredentialsSetupError,
+  formatProvisionFailure,
   provisionCredentials,
   readCredentialsFile,
 } from './lib/credentialsProvisioner.js';
@@ -93,6 +94,6 @@ main().catch((err) => {
     process.stderr.write(`\n✗ Provisioning error [${err.code ?? 'ENV_ERROR'}]: ${err.message}\n\n`);
     process.exit(1);
   }
-  process.stderr.write(`\n✗ Provisioning failed: ${err.message}\n\n`);
+  process.stderr.write(`\n✗ Provisioning failed: ${formatProvisionFailure(err)}\n\n`);
   process.exit(1);
 });

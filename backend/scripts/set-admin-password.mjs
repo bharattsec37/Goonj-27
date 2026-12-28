@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { EnvError, loadDbEnv } from '../src/config/env.js';
 import { hashPassword, isBcryptHash, verifyPassword } from '../src/lib/passwords.js';
 import { createDb } from '../src/repositories/index.js';
-import { CredentialsSetupError, validatePasswordStrength } from './lib/credentialsProvisioner.js';
+import {
+  CredentialsSetupError,
+  formatProvisionFailure,
+  validatePasswordStrength,
+} from './lib/credentialsProvisioner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(__dirname, '..');
@@ -45,7 +49,7 @@ async function main() {
   const db = createDb(dbEnv);
 
   const label = role === 'super' ? 'Super Admin' : 'Common Regular Admin';
-  const pw1 = await promptHidden(`Enter new ${label} password (min 12 chars): `);
+  const pw1 = await promptHidden(`Enter new ${label} password (8–16 chars): `);
   const pw2 = await promptHidden(`Confirm new ${label} password: `);
   if (pw1 !== pw2) {
     throw new CredentialsSetupError('MISMATCH', 'Passwords did not match.');
@@ -88,6 +92,6 @@ main().catch((err) => {
     process.stderr.write(`\n✗ ${err.message}\n`);
     process.exit(1);
   }
-  process.stderr.write(`\n✗ Failed: ${err.message}\n`);
+  process.stderr.write(`\n✗ Failed: ${formatProvisionFailure(err)}\n`);
   process.exit(1);
 });

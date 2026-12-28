@@ -70,21 +70,21 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
       );
 
       grant usage on schema public to anon, authenticated, service_role;
-      grant all on all tables in schema public to service_role;
-      alter default privileges in schema public grant all on tables to service_role;
+      -- Simulate the restricted initial state observed on Supabase before 004_table_grants.sql:
+      -- anon/authenticated have TRUNCATE, and service_role lacks SELECT/INSERT/UPDATE/DELETE
+      -- until 004_table_grants.sql revokes and grants properly.
+      alter default privileges in schema public grant truncate on tables to anon, authenticated;
     `);
 
     for (const file of [
       '001_init.sql',
       '002_security_and_storage.sql',
       '003_hardening_and_features.sql',
+      '004_table_grants.sql',
     ]) {
       const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
       await pool.query(sql);
     }
-
-    await pool.query('grant all on all tables in schema public to service_role;');
-    await pool.query('grant usage, select on all sequences in schema public to service_role;');
   });
 
   afterAll(async () => {
@@ -122,7 +122,7 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
     }
   });
 
-  it('enables RLS with zero policies on every public table and configures the gallery bucket', async () => {
+  it('enables RLS with zero policies, locks table privileges to service_role (004), and configures the gallery bucket', async () => {
     const { rows: tables } = await pool.query(`
       select t.tablename, t.rowsecurity, count(p.policyname)::int as policies
       from pg_tables t
@@ -134,6 +134,37 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
     for (const tbl of tables) {
       expect(tbl.rowsecurity, `${tbl.tablename} RLS`).toBe(true);
       expect(tbl.policies, `${tbl.tablename} policy count`).toBe(0);
+    }
+
+    const { rows: grants } = await pool.query(`
+      select
+        c.relname as table_name,
+        (
+          has_table_privilege('service_role', c.oid, 'SELECT') and
+          has_table_privilege('service_role', c.oid, 'INSERT') and
+          has_table_privilege('service_role', c.oid, 'UPDATE') and
+          has_table_privilege('service_role', c.oid, 'DELETE')
+        ) as service_role_has_crud,
+        has_table_privilege(
+          'anon',
+          c.oid,
+          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+        ) as anon_has_any,
+        has_table_privilege(
+          'authenticated',
+          c.oid,
+          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+        ) as auth_has_any
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+      order by c.relname;
+    `);
+    expect(grants.length).toBe(11);
+    for (const g of grants) {
+      expect(g.service_role_has_crud, `${g.table_name} service_role CRUD`).toBe(true);
+      expect(g.anon_has_any, `${g.table_name} anon privileges`).toBe(false);
+      expect(g.auth_has_any, `${g.table_name} authenticated privileges`).toBe(false);
     }
 
     const { rows: buckets } = await pool.query(

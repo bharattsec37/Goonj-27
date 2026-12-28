@@ -17,7 +17,7 @@ export const rollNo = z
       .regex(/^[A-Z0-9]+$/, 'Roll number may only contain letters and digits'),
   );
 
-const password = z.string().min(12, 'Password must be at least 12 characters').max(200);
+const password = z.string().min(8, 'Password must be at least 8 characters').max(200);
 
 // ── Public ──────────────────────────────────────────────────
 export const registerBody = z.object({
