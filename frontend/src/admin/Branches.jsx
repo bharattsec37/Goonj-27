@@ -2,15 +2,21 @@ import { useEffect, useState } from 'react';
 import ErrorBanner from '../components/ErrorBanner.jsx';
 import {
   addBranch,
+  clearBranchStudents,
+  downloadBranchTemplate,
+  getBranchStats,
   listBranchesAdmin,
   reorderBranches,
   updateBranch,
 } from '../lib/api.js';
 import { useAdmin } from './AdminApp.jsx';
+import BranchStudentsModal from './BranchStudentsModal.jsx';
+import BranchUploadModal from './BranchUploadModal.jsx';
 
 export default function Branches() {
   const me = useAdmin();
   const [branches, setBranches] = useState([]);
+  const [statsByBranch, setStatsByBranch] = useState(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [banner, setBanner] = useState(null);
@@ -21,13 +27,22 @@ export default function Branches() {
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
 
+  const [uploadBranch, setUploadBranch] = useState(null);
+  const [viewBranch, setViewBranch] = useState(null);
+
   async function load() {
     setLoading(true);
     setError(null);
-    const res = await listBranchesAdmin();
+    const [bRes, sRes] = await Promise.all([listBranchesAdmin(), getBranchStats()]);
     setLoading(false);
-    if (res.ok) setBranches(res.branches);
-    else setError(res);
+    if (!bRes.ok) {
+      setError(bRes);
+      return;
+    }
+    setBranches(bRes.branches);
+    if (sRes.ok && Array.isArray(sRes.branches)) {
+      setStatsByBranch(new Map(sRes.branches.map((item) => [item.branch_id, item])));
+    }
   }
 
   useEffect(() => {
@@ -90,16 +105,63 @@ export default function Branches() {
     }
   }
 
+  async function handleClearBranchData(branch) {
+    const st = statsByBranch.get(branch.id);
+    const inMaster = st?.in_master ?? 0;
+    const regCount = st?.registered ?? 0;
+    const typed = window.prompt(
+      `Delete ALL ${inMaster} master roll rows for "${branch.name}"?\n\n` +
+        `${regCount} already-registered student(s) in this branch will keep their active passes.\n\n` +
+        `Type DELETE BRANCH DATA to confirm:`,
+    );
+    if (typed !== 'DELETE BRANCH DATA') return;
+
+    const res = await clearBranchStudents(branch.id);
+    if (res.ok) {
+      setBanner({
+        type: 'success',
+        msg: `Deleted ${res.deleted} master roll(s) from "${branch.name}" (${res.preserved_registrations} registered pass(es) preserved).`,
+      });
+      load();
+    } else {
+      setBanner({ type: 'error', msg: res.message || 'Could not clear branch data.' });
+    }
+  }
+
   if (loading) return <p className="loading-text">Loading…</p>;
   if (error) return <ErrorBanner error={error} onRetry={load} />;
 
   return (
     <div className="stack">
+      {uploadBranch && (
+        <BranchUploadModal
+          branch={uploadBranch}
+          stats={statsByBranch.get(uploadBranch.id)}
+          isSuper={me.is_super}
+          onClose={() => setUploadBranch(null)}
+          onCompleted={() => {
+            setBanner({
+              type: 'success',
+              msg: `Student roll data updated for "${uploadBranch.name}".`,
+            });
+            load();
+          }}
+        />
+      )}
+
+      {viewBranch && (
+        <BranchStudentsModal
+          branch={viewBranch}
+          onClose={() => setViewBranch(null)}
+          onChanged={load}
+        />
+      )}
+
       <div>
         <h2 style={{ fontWeight: 700, color: 'var(--color-primary)' }}>Branches</h2>
         <p className="text-muted" style={{ fontSize: '0.88rem', marginTop: 4 }}>
-          Active branches appear in order on the student registration dropdown. Deactivating a
-          branch hides it from new registrations while keeping existing student passes intact.
+          Upload branch-wise student roll lists (.csv or .xlsx), download templates, and manage the
+          branches shown on the registration form.
         </p>
       </div>
 
@@ -116,6 +178,119 @@ export default function Branches() {
         </div>
       )}
 
+      {/* ── Branch-wise Student Data Cards (F1) ── */}
+      {branches.length > 0 && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+            gap: 12,
+          }}
+        >
+          {branches.map((b) => {
+            const st = statsByBranch.get(b.id) || {
+              in_master: 0,
+              registered: 0,
+              attended: 0,
+              waiting: 0,
+            };
+            return (
+              <div key={b.id} className="card stack-sm" aria-label={`${b.name} data card`}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: '0.96rem', overflowWrap: 'anywhere' }}>
+                    {b.name}
+                  </strong>
+                  <span
+                    className={`status-badge ${b.active ? 'status-confirmed' : 'status-waiting'}`}
+                  >
+                    {b.active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: 6,
+                    textAlign: 'center',
+                    background: 'var(--color-surface)',
+                    padding: '8px 6px',
+                    borderRadius: 8,
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '1rem' }}>{st.in_master}</div>
+                    <div className="text-muted">In master</div>
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '1rem' }}>{st.registered}</div>
+                    <div className="text-muted">Registered</div>
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '1rem' }}>{st.attended}</div>
+                    <div className="text-muted">Attended</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ flex: 1, minHeight: 36, padding: '6px 10px', fontSize: '0.82rem' }}
+                    onClick={() => setUploadBranch(b)}
+                  >
+                    ⬆ Upload
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ flex: 1, minHeight: 36, padding: '6px 10px', fontSize: '0.82rem' }}
+                    onClick={() => setViewBranch(b)}
+                  >
+                    View list
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <a
+                    href={downloadBranchTemplate(b.id)}
+                    className="btn btn-secondary"
+                    style={{
+                      flex: 1,
+                      minHeight: 34,
+                      padding: '4px 8px',
+                      fontSize: '0.78rem',
+                      textDecoration: 'none',
+                    }}
+                  >
+                    ⬇ Template
+                  </a>
+                  {me.is_super && st.in_master > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      style={{ flex: 1, minHeight: 34, padding: '4px 8px', fontSize: '0.78rem' }}
+                      onClick={() => handleClearBranchData(b)}
+                    >
+                      Delete data
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── Branch Order & Active Status Table ── */}
       <div className="admin-table-wrap">
         <table className="admin-table">
           <thead>
@@ -252,7 +427,7 @@ export default function Branches() {
               type="text"
               className="form-input"
               style={{ flex: 1, minWidth: 180 }}
-              placeholder="e.g. Artificial Intelligence & Data Science"
+              placeholder="Branch display name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               maxLength={100}

@@ -6,6 +6,8 @@ import { loadPass, savePass } from '../lib/pass.js';
 
 const ERROR_MESSAGES = {
   ROLL_NOT_FOUND: 'Roll no. not found. Check your ID card or contact the committee.',
+  ROLL_BRANCH_MISMATCH:
+    'Roll number does not belong to the selected branch. Check your branch or contact the committee.',
   ALREADY_REGISTERED: 'This roll number is already registered.',
   REGISTRATION_CLOSED: 'Registration is currently closed. Please check back later.',
   INVALID_BRANCH: 'Selected branch is no longer active. Reload and pick another branch.',

@@ -23,7 +23,7 @@ export function createApp({ env, repositories, logger: customLogger } = {}) {
     }),
   );
   app.use(requestContext(logger));
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '512kb' }));
 
   app.use('/api', createApiRouter(services));
   app.use(apiNotFound);

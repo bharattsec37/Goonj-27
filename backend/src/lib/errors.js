@@ -34,6 +34,7 @@ const STATUS_BY_CODE = {
   ALREADY_REGISTERED: 409,
   ALREADY_ENTERED: 409,
   ALREADY_CONFIRMED: 409,
+  MAX_FRAMES_REACHED: 409,
   ROLL_NOT_FOUND: 404,
   NOT_REGISTERED: 404,
   INVALID_QR: 404,
@@ -43,6 +44,8 @@ const STATUS_BY_CODE = {
   NOT_CONFIRMED: 403,
   RECOVER_LOCKED: 429,
   INVALID_BRANCH: 422,
+  ROLL_BRANCH_MISMATCH: 422,
+  VALIDATION_ERROR: 422,
 };
 
 /** Turn a failed database-function result ({ ok:false, code, message, ... }) into an AppError. */

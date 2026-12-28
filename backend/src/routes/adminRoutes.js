@@ -3,8 +3,11 @@ import { AppError, forbidden } from '../lib/errors.js';
 import {
   adminsPostBody,
   approveBody,
+  branchIdParam,
+  branchImportBody,
   branchPatchBody,
   branchPostBody,
+  branchStudentsDeleteBody,
   eventIdQuery,
   eventPatchBody,
   exportQuery,
@@ -201,6 +204,69 @@ export function createAdminRoutes(services) {
     })
     .patch(requireAdmin, requireSuper, validate({ body: branchPatchBody }), async (req, res) => {
       res.status(200).json(await services.event.updateBranches(req.admin, req.valid.body));
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/branches/:branchId/students')
+    .get(
+      requireAdmin,
+      validate({ params: branchIdParam, query: pageQuery }),
+      async (req, res) => {
+        res.status(200).json(
+          await services.branchRolls.listBranchStudents({
+            branchId: req.valid.params.branchId,
+            ...req.valid.query,
+          }),
+        );
+      },
+    )
+    .delete(
+      requireAdmin,
+      validate({ params: branchIdParam, body: branchStudentsDeleteBody }),
+      async (req, res) => {
+        res.status(200).json(
+          await services.branchRolls.deleteStudents(
+            req.admin,
+            req.valid.params.branchId,
+            req.valid.body,
+          ),
+        );
+      },
+    )
+    .all(methodNotAllowed);
+
+  router
+    .route('/branches/:branchId/template')
+    .get(requireAdmin, validate({ params: branchIdParam }), async (req, res) => {
+      const file = await services.branchRolls.downloadTemplate(req.valid.params.branchId);
+      res.setHeader('Content-Type', file.contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+      res.status(200).send(file.body);
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/branches/:branchId/import')
+    .post(
+      requireAdmin,
+      validate({ params: branchIdParam, body: branchImportBody }),
+      async (req, res) => {
+        res.status(200).json(
+          await services.branchRolls.importBatch(
+            req.admin,
+            req.valid.params.branchId,
+            req.valid.body,
+          ),
+        );
+      },
+    )
+    .all(methodNotAllowed);
+
+  router
+    .route('/stats/branches')
+    .get(requireAdmin, validate({ query: eventIdQuery }), async (req, res) => {
+      res.status(200).json(await services.branchRolls.getBranchStats(req.valid.query));
     })
     .all(methodNotAllowed);
 

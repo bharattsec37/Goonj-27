@@ -89,7 +89,11 @@ function StudentCard({ student, onApprove, onReset, approving }) {
           <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)' }}>
             {student.name}
           </div>
-          <div style={{ color: 'var(--color-text-muted)', marginTop: 4 }}>{student.branch}</div>
+          <div style={{ color: 'var(--color-text-muted)', marginTop: 4 }}>
+            {[student.branch, student.year, student.section ? `Sec ${student.section}` : null]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
           <div style={{ fontFamily: 'monospace', fontSize: '0.9rem', marginTop: 4 }}>
             Roll: {student.roll_no}
           </div>

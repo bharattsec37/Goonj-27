@@ -1,7 +1,7 @@
 import { conflict, fromRpcFailure, notFound } from '../lib/errors.js';
 
 export function createQrService({ repositories }) {
-  const { events, registrations, rollMaster, audit } = repositories;
+  const { events, registrations, rollMaster, branches, audit } = repositories;
 
   async function resolveEventId(eventId) {
     if (eventId) return eventId;
@@ -15,8 +15,16 @@ export function createQrService({ repositories }) {
       const resolvedId = await resolveEventId(eventId);
       const from = (page - 1) * limit;
       const to = from + limit - 1;
-      const { rows, total } = await registrations.waitingPage({ eventId: resolvedId, from, to });
-      return { ok: true, rows, total, page, limit };
+      const [{ rows, total }, allBranches] = await Promise.all([
+        registrations.waitingPage({ eventId: resolvedId, from, to }),
+        branches.listAll(),
+      ]);
+      const branchMap = new Map(allBranches.map((b) => [b.id, b.name]));
+      const enriched = rows.map((r) => ({
+        ...r,
+        branch: r.branch_id != null ? (branchMap.get(r.branch_id) ?? r.branch) : r.branch,
+      }));
+      return { ok: true, rows: enriched, total, page, limit };
     },
 
     async approve(admin, body) {

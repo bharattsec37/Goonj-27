@@ -10,15 +10,16 @@ function firstMessage(error) {
 }
 
 /**
- * validate({ body, query }) parses the request with zod and stores the result in req.valid.
- * Handlers read req.valid.body / req.valid.query and never touch raw input.
+ * validate({ body, query, params }) parses the request with zod and stores the result in req.valid.
+ * Handlers read req.valid.body / req.valid.query / req.valid.params and never touch raw input.
  */
-export function validate({ body, query } = {}) {
+export function validate({ body, query, params } = {}) {
   return (req, res, next) => {
     const valid = {};
     for (const [key, schema] of [
-      ['body', body],
+      ['params', params],
       ['query', query],
+      ['body', body],
     ]) {
       if (!schema) continue;
       const result = schema.safeParse(req[key] ?? {});

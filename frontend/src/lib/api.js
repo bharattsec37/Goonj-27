@@ -207,7 +207,7 @@ export function startNewEvent(data) {
   return req('POST', '/api/admin/event', data);
 }
 
-// Branches manager
+// Branches manager & branch-wise student data (F1 / F2)
 export function listBranchesAdmin() {
   return req('GET', '/api/admin/branches');
 }
@@ -219,6 +219,33 @@ export function updateBranch(id, patch) {
 }
 export function reorderBranches(order) {
   return req('PATCH', '/api/admin/branches', { order });
+}
+export function getBranchStats(event_id) {
+  const qs = event_id ? `?event_id=${encodeURIComponent(event_id)}` : '';
+  return req('GET', `/api/admin/stats/branches${qs}`);
+}
+export function listBranchStudents(branchId, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  return req('GET', `/api/admin/branches/${encodeURIComponent(branchId)}/students?${qs}`);
+}
+export function downloadBranchTemplate(branchId) {
+  return `/api/admin/branches/${encodeURIComponent(branchId)}/template`;
+}
+export function importBranchStudentsBatch(branchId, payload) {
+  return req('POST', `/api/admin/branches/${encodeURIComponent(branchId)}/import`, payload);
+}
+export function deleteBranchStudentOne(branchId, roll_no, event_id) {
+  return req('DELETE', `/api/admin/branches/${encodeURIComponent(branchId)}/students`, {
+    roll_no,
+    ...(event_id ? { event_id } : {}),
+  });
+}
+export function clearBranchStudents(branchId, event_id) {
+  return req('DELETE', `/api/admin/branches/${encodeURIComponent(branchId)}/students`, {
+    all: true,
+    confirm: 'DELETE BRANCH DATA',
+    ...(event_id ? { event_id } : {}),
+  });
 }
 
 // Backup

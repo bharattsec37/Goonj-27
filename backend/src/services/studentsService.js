@@ -48,7 +48,7 @@ async function buildDocxBuffer(headers, dataRows, title) {
 }
 
 export function createStudentsService({ repositories }) {
-  const { events, registrations, admins } = repositories;
+  const { events, registrations, admins, branches } = repositories;
 
   async function resolveEvent(eventId) {
     const ev = eventId ? await events.getById(eventId) : await events.getActive();
@@ -56,15 +56,22 @@ export function createStudentsService({ repositories }) {
     return ev;
   }
 
-  async function adminNameMap() {
-    const list = await admins.list();
-    return new Map(list.map((a) => [a.id, a.name]));
+  async function lookupMaps() {
+    const [adminList, branchList] = await Promise.all([admins.list(), branches.listAll()]);
+    return {
+      adminNames: new Map(adminList.map((a) => [a.id, a.name])),
+      branchNames: new Map(branchList.map((b) => [b.id, b.name])),
+    };
   }
 
-  function enrichAttendedBy(rows, names) {
+  function enrichRows(rows, { adminNames, branchNames }) {
     return rows.map((row) => ({
       ...row,
-      attended_by_name: row.attended_by ? (names.get(row.attended_by) ?? row.attended_by) : null,
+      branch:
+        row.branch_id != null ? (branchNames.get(row.branch_id) ?? row.branch) : row.branch,
+      attended_by_name: row.attended_by
+        ? (adminNames.get(row.attended_by) ?? row.attended_by)
+        : null,
     }));
   }
 
@@ -73,13 +80,13 @@ export function createStudentsService({ repositories }) {
       const event = await resolveEvent(eventId);
       const from = (page - 1) * limit;
       const to = from + limit - 1;
-      const [{ rows, total }, names] = await Promise.all([
+      const [{ rows, total }, maps] = await Promise.all([
         registrations.page({ eventId: event.id, type, q, from, to }),
-        adminNameMap(),
+        lookupMaps(),
       ]);
       return {
         ok: true,
-        rows: enrichAttendedBy(rows, names),
+        rows: enrichRows(rows, maps),
         total,
         page,
         limit,
@@ -88,11 +95,11 @@ export function createStudentsService({ repositories }) {
 
     async exportStudents({ type, format, event_id: eventId }) {
       const event = await resolveEvent(eventId);
-      const [rawRows, names] = await Promise.all([
+      const [rawRows, maps] = await Promise.all([
         registrations.exportRows({ eventId: event.id, type }),
-        adminNameMap(),
+        lookupMaps(),
       ]);
-      const rows = enrichAttendedBy(rawRows, names);
+      const rows = enrichRows(rawRows, maps);
 
       const headers =
         type === 'attended'

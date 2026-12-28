@@ -1,4 +1,5 @@
 import { createAuthService } from './authService.js';
+import { createBranchRollService } from './branchRollService.js';
 import { createEventService } from './eventService.js';
 import { createGalleryService } from './galleryService.js';
 import { createPublicService } from './publicService.js';
@@ -11,6 +12,7 @@ export function createServices({ repositories, env }) {
     auth: createAuthService({ repositories, env }),
     public: createPublicService({ repositories, env }),
     students: createStudentsService({ repositories }),
+    branchRolls: createBranchRollService({ repositories }),
     qr: createQrService({ repositories }),
     event: createEventService({ repositories }),
     gallery: createGalleryService({ repositories }),

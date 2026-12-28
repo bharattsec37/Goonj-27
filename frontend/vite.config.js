@@ -34,9 +34,9 @@ export default defineConfig({
       includeAssets: ['icons/logo-64.png'],
 
       workbox: {
-        // Precache app shell only — exclude admin chunk and qr-scanner worker (served from /public)
+        // Precache app shell only — exclude admin, booth, excel parser, and qr-scanner chunks
         globPatterns: ['**/*.{html,js,css,ico,svg}'],
-        globIgnores: ['**/admin-*.js', '**/qr-scanner*'],
+        globIgnores: ['**/admin-*.js', '**/booth-*.js', '**/excel-*.js', '**/qr-scanner*'],
 
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
@@ -115,6 +115,11 @@ export default defineConfig({
       output: {
         chunkFileNames(chunkInfo) {
           if (chunkInfo.name === 'AdminApp') return 'assets/admin-[hash].js';
+          if (chunkInfo.name === 'PhotoBooth') return 'assets/booth-[hash].js';
+          const moduleIds = chunkInfo.moduleIds || [];
+          if (moduleIds.some((m) => m.includes('read-excel-file'))) {
+            return 'assets/excel-[hash].js';
+          }
           return 'assets/[name]-[hash].js';
         },
       },

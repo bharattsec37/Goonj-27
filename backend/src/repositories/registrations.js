@@ -1,8 +1,10 @@
 import { searchFilter } from '../lib/search.js';
 import { fetchAll, rpc, unwrap, unwrapPage } from './support.js';
 
-const LIST_COLUMNS = 'id, name, roll_no, branch, status, created_at, attended_at, attended_by';
-const PASS_COLUMNS = 'pass_token, name, roll_no, branch, status, attended_at, attended_by';
+const LIST_COLUMNS =
+  'id, name, roll_no, branch, branch_id, status, created_at, attended_at, attended_by';
+const PASS_COLUMNS =
+  'event_id, pass_token, name, roll_no, branch, branch_id, status, attended_at, attended_by';
 
 export function createRegistrationsRepository(db) {
   const countWhere = async (eventId, apply) => {
@@ -79,7 +81,7 @@ export function createRegistrationsRepository(db) {
       return unwrapPage(
         await db
           .from('registrations')
-          .select('id, name, roll_no, branch, created_at', { count: 'exact' })
+          .select('id, name, roll_no, branch, branch_id, created_at', { count: 'exact' })
           .eq('event_id', eventId)
           .eq('status', 'waiting')
           .order('created_at', { ascending: true })
@@ -96,11 +98,14 @@ export function createRegistrationsRepository(db) {
       ]);
       return { registered, confirmed, waiting, attended };
     },
+    async countByBranch(eventId, branchId) {
+      return countWhere(eventId, (q) => q.eq('branch_id', branchId));
+    },
     exportRows({ eventId, type }) {
       return fetchAll(() => {
         const query = db
           .from('registrations')
-          .select('name, roll_no, branch, status, created_at, attended_at, attended_by')
+          .select('name, roll_no, branch, branch_id, status, created_at, attended_at, attended_by')
           .eq('event_id', eventId)
           .order('created_at', { ascending: true })
           .order('id', { ascending: true });

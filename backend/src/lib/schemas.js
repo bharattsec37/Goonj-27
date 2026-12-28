@@ -136,6 +136,40 @@ export const branchPatchBody = z.union([
     .refine((b) => b.name !== undefined || b.active !== undefined, 'Nothing to update'),
 ]);
 
+// ── Branch-wise student data (F1 / R11 / R12) ───────────────
+export const branchIdParam = z.object({ branchId: id });
+
+const extraCellValue = z.union([z.string().max(300), z.number(), z.boolean(), z.null()]);
+
+export const branchImportRow = z.object({
+  roll_no: z.string({ required_error: 'Roll number is required' }).max(60),
+  name: z.string().max(200).optional().nullable(),
+  year: z.string().trim().max(20).optional().nullable(),
+  section: z.string().trim().max(20).optional().nullable(),
+  extra: z.record(z.string().max(80), extraCellValue).optional().default({}),
+});
+
+export const branchImportBody = z
+  .object({
+    event_id: id.optional(),
+    mode: z.enum(['merge', 'replace']).default('merge'),
+    force_move: z.boolean().optional().default(false),
+    rows: z.array(branchImportRow).max(500, 'Each import batch may contain at most 500 rows'),
+  })
+  .refine((b) => b.mode === 'replace' || b.rows.length >= 1, 'At least one row is required');
+
+export const branchStudentsDeleteBody = z.union([
+  z.object({
+    all: z.literal(true),
+    event_id: id.optional(),
+    confirm: z.literal('DELETE BRANCH DATA'),
+  }),
+  z.object({
+    roll_no: rollNo,
+    event_id: id.optional(),
+  }),
+]);
+
 // ── Scanner ─────────────────────────────────────────────────
 export const scanBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('lookup'), raw: text('QR text', 200) }),
