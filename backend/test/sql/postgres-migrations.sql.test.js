@@ -31,7 +31,7 @@ if (!PG_URL) {
   );
 }
 
-describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-Parallel Concurrency', () => {
+describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-Parallel Concurrency', () => {
   let pool;
 
   beforeAll(async () => {
@@ -81,6 +81,10 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
       '002_security_and_storage.sql',
       '003_hardening_and_features.sql',
       '004_table_grants.sql',
+      '005_branch_student_data.sql',
+      '006_photo_frames.sql',
+      '007_event_photo_drive.sql',
+      '008_site_content.sql',
     ]) {
       const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
       await pool.query(sql);
@@ -109,7 +113,7 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
       order by 1;
     `);
 
-    expect(rows.length).toBeGreaterThanOrEqual(12);
+    expect(rows.length).toBeGreaterThanOrEqual(16);
     for (const fn of rows) {
       expect(fn.anon_exec, `${fn.sig} anon_exec`).toBe(false);
       expect(fn.auth_exec, `${fn.sig} auth_exec`).toBe(false);
@@ -122,7 +126,7 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
     }
   });
 
-  it('enables RLS with zero policies, locks table privileges to service_role (004), and configures the gallery bucket', async () => {
+  it('enables RLS with zero policies, locks table privileges to service_role (004–008), and configures gallery + frames buckets', async () => {
     const { rows: tables } = await pool.query(`
       select t.tablename, t.rowsecurity, count(p.policyname)::int as policies
       from pg_tables t
@@ -130,7 +134,7 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
       where t.schemaname = 'public'
       group by t.tablename, t.rowsecurity;
     `);
-    expect(tables.length).toBe(11);
+    expect(tables.length).toBe(14);
     for (const tbl of tables) {
       expect(tbl.rowsecurity, `${tbl.tablename} RLS`).toBe(true);
       expect(tbl.policies, `${tbl.tablename} policy count`).toBe(0);
@@ -160,7 +164,7 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
       where n.nspname = 'public' and c.relkind = 'r'
       order by c.relname;
     `);
-    expect(grants.length).toBe(11);
+    expect(grants.length).toBe(14);
     for (const g of grants) {
       expect(g.service_role_has_crud, `${g.table_name} service_role CRUD`).toBe(true);
       expect(g.anon_has_any, `${g.table_name} anon privileges`).toBe(false);
@@ -168,18 +172,20 @@ describeSql('Real PostgreSQL Migrations 001–003, Function Lockdown, RLS & 600-
     }
 
     const { rows: buckets } = await pool.query(
-      "select public, file_size_limit::int, allowed_mime_types from storage.buckets where id = 'gallery'",
+      "select id, public, file_size_limit::int, allowed_mime_types from storage.buckets where id in ('gallery', 'frames') order by id",
     );
-    expect(buckets).toHaveLength(1);
-    expect(buckets[0].public).toBe(true);
-    expect(buckets[0].file_size_limit).toBe(262144);
+    expect(buckets).toHaveLength(2);
+    expect(buckets[0]).toMatchObject({ id: 'frames', public: true, file_size_limit: 524288 });
+    expect(buckets[1]).toMatchObject({ id: 'gallery', public: true, file_size_limit: 262144 });
   });
 
   it('handles 600 parallel register_student calls with pass_limit=500 -> exactly 500 confirmed, 100 waiting, 0 duplicates', async () => {
     await pool.query(`
+      update public.branches set active = true where name = 'Computer Science';
       update public.events set pass_limit = 500, registration_open = true where id = 1;
-      insert into public.roll_master (event_id, roll_no, name)
-      select 1, 'TEST' || lpad(n::text, 4, '0'), 'Student ' || n
+      insert into public.roll_master (event_id, roll_no, name, branch_id)
+      select 1, 'TEST' || lpad(n::text, 4, '0'), 'Student ' || n,
+             (select id from public.branches where name = 'Computer Science')
       from generate_series(1, 600) as n
       on conflict do nothing;
     `);

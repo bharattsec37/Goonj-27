@@ -1,12 +1,5 @@
-﻿/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-   Goonj Pass â€” Global Styles
-   Theme: Around the World
-   (Mexico Â· Brazil Â· Africa Â· USA Â· Nepal Â· India)
-   Mobile-first, 360 px min-width, system fonts,
-   no animations, all tap targets â‰¥ 44 px.
-â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* Goonj Pass — Global Styles (mobile-first, system fonts, >= 44 px tap targets) */
 
-/* â”€â”€ Variables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 :root {
   --color-bg:             #ffffff;
   --color-surface:        #f7f7f7;

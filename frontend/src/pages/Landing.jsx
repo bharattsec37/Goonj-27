@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { landing } from '../content/landing.js';
+import { DEFAULT_SITE_CONTENT } from '../content/landing.js';
+import { getConfig } from '../lib/api.js';
 import { isStandalone } from '../App.jsx';
 
 /** Detect in-app browsers (Instagram, WhatsApp, Facebook, Snapchat). */
@@ -21,18 +22,43 @@ function isAndroidChrome() {
   return /Android/.test(ua) && /Chrome\//.test(ua) && !/OPR|Samsung/.test(ua);
 }
 
-export default function Landing() {
+export default function Landing({ draftContent = null, previewMode = false }) {
   const navigate = useNavigate();
-  const [installReady, setInstallReady]   = useState(false);
+  const [installReady, setInstallReady] = useState(false);
+  const [liveEvent, setLiveEvent] = useState(null);
   const deferredPrompt = useRef(null);
 
-  // If already installed, skip to home
+  const site = draftContent || DEFAULT_SITE_CONTENT;
+  const hero = site.hero || DEFAULT_SITE_CONTENT.hero;
+  const eventMeta = site.event || DEFAULT_SITE_CONTENT.event;
+  const timeline = Array.isArray(site.timeline) ? site.timeline : [];
+  const announcements = Array.isArray(site.announcements)
+    ? site.announcements.filter((a) => a && a.active !== false && a.text)
+    : [];
+  const photos = Array.isArray(site.photos) ? site.photos : [];
+  const contact = site.contact || DEFAULT_SITE_CONTENT.contact;
+
+  // If already installed (and not rendering live admin preview), skip to home
   useEffect(() => {
-    if (isStandalone()) navigate('/home', { replace: true });
-  }, [navigate]);
+    if (!previewMode && isStandalone()) navigate('/home', { replace: true });
+  }, [navigate, previewMode]);
+
+  useEffect(() => {
+    if (previewMode) return;
+    let active = true;
+    getConfig().then((res) => {
+      if (active && res.ok && res.event) {
+        setLiveEvent(res.event);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [previewMode]);
 
   // Android: capture beforeinstallprompt
   useEffect(() => {
+    if (previewMode) return undefined;
     function onPrompt(e) {
       e.preventDefault();
       deferredPrompt.current = e;
@@ -40,7 +66,7 @@ export default function Landing() {
     }
     window.addEventListener('beforeinstallprompt', onPrompt);
     return () => window.removeEventListener('beforeinstallprompt', onPrompt);
-  }, []);
+  }, [previewMode]);
 
   function handleInstallClick() {
     if (!deferredPrompt.current) return;
@@ -51,57 +77,78 @@ export default function Landing() {
     });
   }
 
-  const inApp   = isInAppBrowser();
-  const isIos   = !inApp && isIosSafari();
-  const isAndroid = !inApp && isAndroidChrome();
+  const inApp = !previewMode && isInAppBrowser();
+  const isIos = !previewMode && !inApp && isIosSafari();
+  const isAndroid = !previewMode && !inApp && isAndroidChrome();
+
+  const configuredName =
+    eventMeta.name ||
+    (liveEvent?.name && liveEvent.name !== 'Event Not Configured' ? liveEvent.name : '');
+  const titleText = hero.title || configuredName || 'Goonj';
+  const venueName =
+    eventMeta.venue || (liveEvent?.venue && liveEvent.venue !== 'TBD' ? liveEvent.venue : '');
+  const dateText = eventMeta.date || liveEvent?.event_date || '';
+  const ctaLabel = hero.buttonLabel || 'Grab your pass';
 
   return (
     <div className="page">
-
       {/* ── Hero ── */}
       <div className="hero">
         <div className="container">
-          <div style={{ marginBottom: 8, fontSize: '0.8rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.7 }}>
-            {landing.eyebrow}
-          </div>
-          <h1 className="hero-title">{landing.eventName}</h1>
-          <p className="hero-tagline">{landing.tagline}</p>
-          <p className="hero-sub">{landing.subTagline}</p>
+          <h1 className="hero-title">{titleText}</h1>
+          {hero.subtitle && <p className="hero-tagline">{hero.subtitle}</p>}
+          {(dateText || eventMeta.time) && (
+            <p className="hero-sub">
+              {[dateText, eventMeta.time].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
       </div>
 
-      {/* ── Country strip ── */}
-      <div className="country-strip" aria-hidden="true">
-        {landing.countries.map(c => (
-          <span
-            key={c.name}
-            className="country-pill"
-            style={{ background: c.color }}
-          >
-            {c.flag} {c.name}
-          </span>
-        ))}
-      </div>
+      {/* ── Active announcements ── */}
+      {announcements.length > 0 && (
+        <div className="section" style={{ paddingBottom: 0 }}>
+          <div className="container stack-sm">
+            {announcements.map((item, idx) => (
+              <div key={idx} className="banner banner-waiting" role="status">
+                {item.pinned ? <strong>📌 </strong> : null}
+                {item.text}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-      {/* ── In-app browser warning (shown first if detected) ── */}
+      {/* ── In-app browser warning ── */}
       {inApp && (
         <div className="in-app-warning" role="alert">
-          ⚠️ You are using an in-app browser.<br />
+          ⚠️ You are using an in-app browser.
+          <br />
           <strong>Open this page in Chrome or Safari</strong> to register and get your pass.
         </div>
       )}
 
-      {/* ── Previous photos ── */}
-      {landing.photos.length > 0 && (
+      {/* ── About ── */}
+      {site.about && (
         <div className="section">
           <div className="container">
-            <h2 className="section-title">Previous Event Photos</h2>
+            <h2 className="section-title">About</h2>
+            <p style={{ whiteSpace: 'pre-line' }}>{site.about}</p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Event Photos (only shown when published) ── */}
+      {photos.length > 0 && (
+        <div className="section">
+          <div className="container">
+            <h2 className="section-title">Event Highlights</h2>
             <div className="photo-grid">
-              {landing.photos.map(filename => (
+              {photos.map((photo) => (
                 <img
-                  key={filename}
-                  src={`/photos/${filename}`}
-                  alt="Previous Goonj event"
+                  key={photo.id || photo.url}
+                  src={photo.url}
+                  alt={photo.caption || 'Event highlight'}
                   loading="lazy"
                   width={320}
                   height={240}
@@ -111,46 +158,66 @@ export default function Landing() {
           </div>
         </div>
       )}
-      {landing.photos.length === 0 && (
-        <div className="section">
+
+      {/* ── Timeline ── */}
+      {timeline.length > 0 && (
+        <div className="section" style={{ background: 'var(--color-surface)' }}>
           <div className="container">
-            <h2 className="section-title">Previous Event Photos</h2>
-            <p className="text-muted">Photos coming soon.</p>
+            <h2 className="section-title">Event Schedule</h2>
+            <ul className="timeline" aria-label="Event schedule">
+              {timeline.map((item, i) => (
+                <li key={i}>
+                  <span className="tl-time">{item.time}</span>
+                  <span>
+                    <strong>{item.title || item.label}</strong>
+                    {item.description ? ` — ${item.description}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       )}
 
-      {/* ── Timeline ── */}
-      <div className="section" style={{ background: 'var(--color-surface)' }}>
-        <div className="container">
-          <h2 className="section-title">Event Schedule</h2>
-          <ul className="timeline" aria-label="Event schedule">
-            {landing.timeline.map((item, i) => (
-              <li key={i}>
-                <span className="tl-time">{item.time}</span>
-                <span>{item.label}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
       {/* ── Venue ── */}
-      <div className="section">
-        <div className="container">
-          <h2 className="section-title">Venue</h2>
-          <div className="venue-box">
-            <div className="venue-name">{landing.venue.name}</div>
-            <div>{landing.venue.address}</div>
-            <div>{landing.venue.city}</div>
-            {landing.venue.note && (
-              <div style={{ marginTop: 8, fontWeight: 600, color: 'var(--color-secondary)' }}>
-                {landing.venue.note}
-              </div>
-            )}
+      {(venueName || eventMeta.address) && (
+        <div className="section">
+          <div className="container">
+            <h2 className="section-title">Venue</h2>
+            <div className="venue-box">
+              {venueName && <div className="venue-name">{venueName}</div>}
+              {eventMeta.address && <div>{eventMeta.address}</div>}
+              {eventMeta.mapUrl && (
+                <div style={{ marginTop: 8 }}>
+                  <a href={eventMeta.mapUrl} target="_blank" rel="noopener noreferrer">
+                    Open in Maps ↗
+                  </a>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
+
+      {/* ── Contact ── */}
+      {(contact.phone || contact.email || contact.instagramUrl) && (
+        <div className="section">
+          <div className="container">
+            <h2 className="section-title">Contact</h2>
+            <div className="stack-sm" style={{ fontSize: '0.92rem' }}>
+              {contact.phone && <div>Phone: {contact.phone}</div>}
+              {contact.email && <div>Email: {contact.email}</div>}
+              {contact.instagramUrl && (
+                <div>
+                  <a href={contact.instagramUrl} target="_blank" rel="noopener noreferrer">
+                    Instagram ↗
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Install / CTA section ── */}
       <div className="install-section">
@@ -159,7 +226,6 @@ export default function Landing() {
             <>
               <p className="install-title">Get your entry pass</p>
 
-              {/* Android Chrome: show install button */}
               {isAndroid && installReady && (
                 <div className="stack-sm" style={{ marginBottom: 16 }}>
                   <p style={{ fontSize: '0.9rem' }}>
@@ -171,7 +237,6 @@ export default function Landing() {
                 </div>
               )}
 
-              {/* iPhone Safari: 3-step instructions */}
               {isIos && (
                 <div style={{ marginBottom: 16 }}>
                   <p style={{ fontSize: '0.9rem', marginBottom: 8 }}>
@@ -180,21 +245,28 @@ export default function Landing() {
                   <ol className="install-steps">
                     <li>
                       <span className="install-step-num">1</span>
-                      <span>Tap the <strong>Share</strong> button at the bottom of Safari (the box with an arrow)</span>
+                      <span>
+                        Tap the <strong>Share</strong> button at the bottom of Safari (the box with
+                        an arrow)
+                      </span>
                     </li>
                     <li>
                       <span className="install-step-num">2</span>
-                      <span>Scroll down and tap <strong>Add to Home Screen</strong></span>
+                      <span>
+                        Scroll down and tap <strong>Add to Home Screen</strong>
+                      </span>
                     </li>
                     <li>
                       <span className="install-step-num">3</span>
-                      <span>Tap <strong>Add</strong> in the top right, then open the app from your home screen</span>
+                      <span>
+                        Tap <strong>Add</strong> in the top right, then open the app from your home
+                        screen
+                      </span>
                     </li>
                   </ol>
                 </div>
               )}
 
-              {/* Desktop / other: just a note */}
               {!isAndroid && !isIos && (
                 <p style={{ fontSize: '0.9rem', marginBottom: 16 }}>
                   Open this page on your phone to install the app, or continue in the browser below.
@@ -203,22 +275,27 @@ export default function Landing() {
             </>
           )}
 
-          {/* Always-visible "Continue in browser" */}
           <button
             className="btn btn-primary btn-full"
-            onClick={() => navigate('/home')}
+            onClick={() => !previewMode && navigate('/home')}
             style={{ fontSize: '1.05rem' }}
           >
-            Grab your pass →
+            {ctaLabel} →
           </button>
-          <p className="continue-link">
-            <Link to="/home">Continue in browser without installing</Link>
-            {' · '}
-            <Link to="/admin">Committee login</Link>
-          </p>
+          {!previewMode && (
+            <p className="continue-link">
+              <Link to="/home">Continue in browser without installing</Link>
+              {' · '}
+              <Link to="/admin">Committee login</Link>
+            </p>
+          )}
+          {site.footerText && (
+            <p className="text-muted text-center mt-4" style={{ fontSize: '0.8rem' }}>
+              {site.footerText}
+            </p>
+          )}
         </div>
       </div>
-
     </div>
   );
 }

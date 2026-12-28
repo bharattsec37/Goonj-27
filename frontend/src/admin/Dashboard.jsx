@@ -256,8 +256,17 @@ export default function Dashboard({ onNavigate }) {
     const next = !data.event.registration_open;
     const res = await toggleRegistration(data.event.id, next);
     setToggling(false);
-    if (res.ok) setData((d) => ({ ...d, event: { ...d.event, registration_open: next } }));
-    else alert(res.message || 'Failed to update.');
+    if (res.ok) {
+      setData((d) => ({
+        ...d,
+        event: { ...d.event, registration_open: next },
+        checklist: d.checklist
+          ? { ...d.checklist, registration_open: { ok: next } }
+          : d.checklist,
+      }));
+    } else {
+      alert(res.message || 'Failed to update.');
+    }
   }
 
   function handleBackup() {
@@ -338,6 +347,131 @@ export default function Dashboard({ onNavigate }) {
           </div>
         ))}
       </div>
+
+      {data.checklist && (
+        <div className="card" style={{ marginTop: 14 }} aria-label="Setup checklist">
+          <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: 10 }}>Setup checklist</h3>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8 }}>
+            {[
+              {
+                key: 'event_details',
+                label: 'Event details configured',
+                ok: data.checklist.event_details.ok,
+                note: data.checklist.event_details.detail,
+              },
+              {
+                key: 'branches_added',
+                label: 'Branches added',
+                ok: data.checklist.branches_added.ok,
+                note: `${data.checklist.branches_added.count} active`,
+              },
+              {
+                key: 'roll_data_uploaded',
+                label: 'Roll data uploaded',
+                ok: data.checklist.roll_data_uploaded.ok,
+                note:
+                  data.checklist.roll_data_uploaded.per_branch.length > 0
+                    ? `${data.checklist.roll_data_uploaded.total} total (${data.checklist.roll_data_uploaded.per_branch
+                        .map((b) => `${b.name}: ${b.roll_count}`)
+                        .join(', ')}${
+                        data.checklist.roll_data_uploaded.unassigned > 0
+                          ? `, Unassigned: ${data.checklist.roll_data_uploaded.unassigned}`
+                          : ''
+                      })`
+                    : `${data.checklist.roll_data_uploaded.total} total`,
+              },
+              {
+                key: 'pass_limit_set',
+                label: 'Pass limit set',
+                ok: data.checklist.pass_limit_set.ok,
+                note: `Limit: ${data.checklist.pass_limit_set.limit}`,
+              },
+              {
+                key: 'homepage_published',
+                label: 'Homepage published',
+                ok: data.checklist.homepage_published.ok,
+                note: data.checklist.homepage_published.ok ? 'Published' : 'Using default shell',
+              },
+              {
+                key: 'photo_frame_added',
+                label: 'At least one photo frame',
+                ok: data.checklist.photo_frame_added.ok,
+                note: `${data.checklist.photo_frame_added.count} active`,
+              },
+              {
+                key: 'drive_links',
+                label: 'Event Photo Drive links (optional)',
+                ok: data.checklist.drive_links.ok,
+                optional: true,
+                note: [
+                  data.checklist.drive_links.upload_set ? 'Upload set' : 'Upload unset',
+                  data.checklist.drive_links.main_set ? 'Official set' : 'Official unset',
+                ].join(' · '),
+              },
+              {
+                key: 'registration_open',
+                label: 'Registration open',
+                ok: data.checklist.registration_open.ok,
+                note: data.checklist.registration_open.ok ? 'Open' : 'Closed',
+              },
+            ].map((row) => {
+              const badgeBg = row.ok
+                ? 'var(--color-success-bg)'
+                : row.optional
+                  ? 'var(--color-surface)'
+                  : 'var(--color-error-bg)';
+              const badgeColor = row.ok
+                ? 'var(--color-success)'
+                : row.optional
+                  ? 'var(--color-text-muted)'
+                  : 'var(--color-error)';
+              const badgeText = row.ok ? '✓ Ready' : row.optional ? '○ Optional' : '✗ Pending';
+
+              return (
+                <li
+                  key={row.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: '1px solid var(--color-border)',
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{row.label}</div>
+                    <div
+                      style={{
+                        color: 'var(--color-text-muted)',
+                        fontSize: '0.78rem',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {row.note}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      flexShrink: 0,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      background: badgeBg,
+                      color: badgeColor,
+                    }}
+                  >
+                    {badgeText}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       <hr className="divider" />
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ErrorBanner from '../components/ErrorBanner.jsx';
-import { landing } from '../content/landing.js';
 import { getConfig, register } from '../lib/api.js';
 import { loadPass, savePass } from '../lib/pass.js';
 
@@ -110,20 +109,11 @@ export default function Audience() {
 
   return (
     <div>
-      {landing.photos.length > 0 && (
-        <div className="audience-photos" aria-hidden="true">
-          {landing.photos.slice(0, 5).map((f) => (
-            <img key={f} src={`/photos/${f}`} alt="" loading="lazy" width={140} height={100} />
-          ))}
+      {config.event.venue && config.event.venue !== 'TBD' && (
+        <div className="venue-mini">
+          <strong>📍 {config.event.venue}</strong>
         </div>
       )}
-
-      <div className="venue-mini">
-        <strong>📍 {config.event.venue}</strong>
-        {landing.venue.note && (
-          <span style={{ display: 'block', marginTop: 2 }}>{landing.venue.note}</span>
-        )}
-      </div>
 
       <form
         className="p-4 stack"
@@ -159,7 +149,7 @@ export default function Audience() {
               setName(e.target.value);
               setFieldErr((p) => ({ ...p, name: '' }));
             }}
-            placeholder="e.g. Priya Sharma"
+            placeholder="Full name as on your ID card"
             autoComplete="name"
             maxLength={120}
             aria-describedby={fieldErr.name ? 'err-name' : undefined}
@@ -214,7 +204,7 @@ export default function Audience() {
                 setRoll(e.target.value);
                 setFieldErr((p) => ({ ...p, roll: '' }));
               }}
-              placeholder="e.g. 123456"
+              placeholder="Enter roll number"
               autoComplete="off"
               autoCapitalize="characters"
               maxLength={12}

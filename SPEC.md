@@ -9,130 +9,176 @@ Replace physical passes. Students register in an installable PWA and get a QR pa
 1. Simple, old-school, boring UX. Big buttons, plain English labels, no animations, no fancy UI libraries. Anyone should operate it without training.
 2. 400-500 students at the same time must stay smooth. No crash, no lag.
 3. Everything must run on FREE tiers only: Vercel Hobby, Supabase Free, GitHub. No paid service. No paid API.
-4. PWA budget: app-shell precache <= 3 MB; total installed cache <= 15 MB. No heavy deps (no moment, lodash, MUI, bootstrap). Admin code lazy-loaded as a separate chunk. System font stack only.
+4. PWA budget: student app-shell precache <= 3 MB; total installed cache <= 15 MB. Per-chunk budgets enforced at build time: main student JS <= 250 KB, admin lazy chunk <= 300 KB, photo-booth lazy chunk <= 120 KB, spreadsheet parser lazy chunk <= 150 KB. No heavy UI or chart libraries (SVG/CSS charts only). System font stack only.
 5. Reliability over features. Every write validated on the server, atomic, idempotent.
-6. Handover-ready: README.md, .env.example, supabase migrations, RUNBOOK.md.
+6. Handover-ready: README.md, backend/.env.example, numbered migrations, SETUP.md, GO-LIVE.md, GUIDE.md, RUNBOOK.md, HANDOVER.md.
+7. Zero demo/fake content and zero student PII in Git: seeds create schema + one empty closed event only; empty states render neutral placeholders; `data/` and `*.csv`/`*.xlsx` (outside `test/fixtures` and `e2e/fixtures`) are gitignored and blocked by CI.
 
 ## Fixed stack (do not change)
 
-Vite + React (JavaScript, no TypeScript), react-router, plain CSS with CSS variables, vite-plugin-pwa (Workbox), qr-code-styling OR qrcode for styled QR (pick the smaller one that supports rounded dots and a center logo), qr-scanner (scan), Express backend on Node 22 LTS deployed on Vercel (region bom1), Supabase Postgres (Mumbai) accessed ONLY via supabase-js with the service-role key in server code ONLY, zod, bcryptjs, jose (JWT), docx (generate .docx on the server).
+Vite + React (JavaScript, no TypeScript), react-router, plain CSS with CSS variables, vite-plugin-pwa (Workbox), qrcode for styled QR (rounded corner eyes, rounded dots, center logo, Level H), qr-scanner (gate scan), read-excel-file (admin-only on-demand `.xlsx` reader), Express backend on Node 22 LTS deployed on Vercel (region bom1), Supabase Postgres & Storage (Mumbai) accessed ONLY via supabase-js with the service-role key in server code ONLY, zod, bcryptjs, jose (JWT), docx (generate .docx on the server).
 
-## Users
+## Users & Permission Matrix
 
 A) Student/audience (no login).
 
-B) Admin (login). Super Admin = admin with is_super=true.
+B) Admin (login with individual ID + common Regular-Admin password).
+
+C) Super Admin (`is_super = true`, login with individual ID + separate Super Admin password; created only via `provision-admins.js`).
+
+| Area / Action | Regular Admin | Super Admin | Audit Logged? |
+|---|---|---|---|
+| Dashboard counters, Setup Checklist, Students list, `.csv`/`.docx` exports, JSON backup, Logs, Guide | Yes | Yes | Backup logged |
+| Toggle registration Open / Closed | Yes | Yes | Yes |
+| Edit active event details (name, date, venue) / Start new event | No (403) | Yes | Yes |
+| Manage branch list (add, rename, reorder, activate/deactivate) | View only | Yes | Yes |
+| Branch student data: upload/merge batch, view paged list, download template, view branch charts | Yes | Yes | Writes logged |
+| Branch student data: replace-all mode, delete branch data, delete single row, or force-move conflicting rolls across branches | No (403) | Yes | Yes |
+| Waiting list approval (single/bulk), gate QR scan & mark attended, reset a student's pass | Yes | Yes | Yes |
+| Increase confirmed pass limit | No (403) | Yes | Yes |
+| Gallery photos (upload/delete, toggle "Show on homepage") | Yes | Yes | Yes |
+| Event Photo Drive links (`upload_drive_url`, `main_drive_url` — add, update, replace, clear) | Yes | Yes | Yes |
+| Photo Booth frames (`photo_frames` — add, replace, remove, reorder, activate/deactivate) | No (403) | Yes | Yes |
+| Homepage content (`site_content` — edit sections, live preview, publish) | Yes | Yes | Yes |
+| Homepage content: revert to a previous revision or reset to empty defaults | No (403) | Yes | Yes |
+| Admin access: add/deactivate regular Admin IDs, rotate common Admin password, rotate Super Admin password | No (403) | Yes | Yes |
 
 ## Student features
 
-S1 Landing page (browser, not installed): hero, previous event photos (static from /public/photos), upcoming event timeline (src/content/landing.js), a big "Grab your pass" button. Android/Chrome: use beforeinstallprompt. iPhone: show 3-step Share -> Add to Home Screen instructions. In-app browsers (Instagram, WhatsApp, Facebook): show "Open in Chrome/Safari". Install is RECOMMENDED, never mandatory: the form must also work in a normal browser.
+S1 Landing page (browser, not installed): renders published `site_content` from `GET /api/public/site` (CDN-cached, offline-cached by Workbox, safe neutral fallback when unconfigured): hero, active announcements, previous-event photos (gallery photos flagged `show_on_homepage`), upcoming event timeline, about, venue/map link, contact, and a big primary CTA button ("Grab your pass"). Android/Chrome: `beforeinstallprompt`. iPhone: 3-step `Share -> Add to Home Screen`. In-app browsers (Instagram, WhatsApp, Facebook): "Open in Chrome/Safari". Install is RECOMMENDED, never mandatory.
 
-S2 When opened as installed app (display-mode standalone or navigator.standalone): skip landing; show Home with two tabs: "Audience" and "Gallery". Small admin icon in a top corner.
+S2 When opened as installed app (`display-mode: standalone` or `navigator.standalone`): skip landing; show Home with active announcements banner (if any) and two tabs: "Audience" and "Gallery". Small admin icon in a top corner.
 
-S3 Audience tab: a few photos, venue address, and the registration form with exactly these fields:
-
+S3 Audience tab: active announcements (if any), venue summary, and the registration form with exactly these fields:
    - Name (text)
-
-   - Branch (dropdown from DB table branches)
-
-   - Roll no. (text) with a notice right beside it: "Type full roll no. as mentioned in your ID card" and a light placeholder "e.g. 123456". Roll numbers are 6 or 7 characters, so DO NOT hardcode a length. Accept letters and digits, 3 to 12 characters.
-
+   - Branch (dropdown of active rows from `branches`, the single source of truth)
+   - Roll no. (text) with notice "Type full roll no. as mentioned in your ID card" and placeholder "e.g. 123456" (alphanumeric, 3 to 12 characters, normalized via R1).
    - NO PIN field.
-
    - Button "Generate your pass"
 
 S4 On submit the server validates and returns a status:
+   - `confirmed` -> show QR pass (event name, student name, roll no., branch, big styled QR).
+   - `waiting` -> "Limit reached. Your request is sent to the committee for approval." Re-checks status on open and every ~45 s (random jitter) ONLY while visible.
+   - errors -> `ROLL_NOT_FOUND`, `ROLL_BRANCH_MISMATCH` ("Roll number does not belong to the selected branch. Check your branch or contact the committee."), `ALREADY_REGISTERED` (offer "Get my pass back"), `REGISTRATION_CLOSED`, `INVALID_BRANCH`, validation errors. Separate offline vs. server vs. business errors; never lose typed form data; never show raw DB errors.
 
-   confirmed -> show QR pass (name, roll no., branch, big styled QR).
+S5 Pass persistence & Responsive Geometry: save `{token,name,roll,branch,branch_id,status,eventName}` in `localStorage` AND render the QR client-side so the pass shows OFFLINE. Responsive layout across 320px–768px, landscape, 200% OS font scale, 60-character names, long branch names, and iOS safe-area insets (`min-width: 0`, `overflow-wrap: anywhere`, CSS `clamp()` QR sizing with high-DPI canvas, zero horizontal scroll on `/pass`, waiting, and `/recover`). "Get my pass back" restores via Roll no. + Name matched against `roll_master`.
 
-   waiting -> "Limit reached. Your request is sent to the committee for approval." The app re-checks status when opened and every ~45 seconds (random jitter) ONLY while this screen is visible.
+S6 Gallery tab & Event Photo Drive:
+   - "Event Photo Drive" section at the top with two distinct action bars: **"Upload your event photos"** (`upload_drive_url`) and **"Official event photos (download only)"** (`main_drive_url`), opening in a new tab with `rel="noopener noreferrer"`. Any unset link renders as a disabled **"Coming Soon"** card with no `href`. (Replaces the old generic Drive-links list.)
+   - Below: grid of admin-uploaded gallery photos (lazy-loaded thumbnails, tap for full-size lightbox).
 
-   errors -> ROLL_NOT_FOUND ("Roll no. not found. Check your ID card or contact the committee."), ALREADY_REGISTERED (offer "Get my pass back"), REGISTRATION_CLOSED, validation errors. Never show raw errors.
+S7 Photo Booth (lazy route `/booth`, linked from a "Photo Booth" card on `/pass`):
+   - Capture with device camera (front/back switch, mirrored preview on front camera, permission-denied help, stops camera tracks immediately on route leave or page background) OR pick an image from device storage (handles EXIF orientation, downscales inputs > 2048 px, revokes object URLs).
+   - Choose an active frame overlay (`GET /api/frames`, thumbnails shown first, full 1080×1350 transparent WebP/PNG fetched only on selection with `crossOrigin="anonymous"`, plus **"No frame"** option; works even when zero frames are configured, and works offline once frames are cached).
+   - Touch/mouse pan and zoom on a fixed 4:5 composition canvas (`1080×1350`), live preview, **"Save photo"** exports JPEG (`quality = 0.92`) via Web Share API (`navigator.share({ files })`) where supported, else `<a download>` + iOS save-to-Photos tip. Student photos are **never** uploaded to or stored on any server.
 
-S5 Pass persistence: save {token,name,roll,branch,status} in localStorage AND render the QR client-side from the token so the pass shows OFFLINE. If local data is lost (reinstall or cleared data), "Get my pass back" asks Roll no. + Name and restores the pass from the server ONLY if both match the roll master record (name compare ignores case and extra spaces). If the master list has no names, show "Contact the committee desk to reset your pass" and let an admin do a reset from the admin panel.
-
-S6 Gallery tab: grid of photos (thumbnails, lazy loaded, tap to enlarge) and a list of Google Drive links (open in new tab). Content comes from DB, managed by admins.
+S8 Announcements: active announcements whose optional `[startsAt, endsAt]` window includes the current time (pinned items first) render as clean plain-text banners on `/landing` and `/home`.
 
 ## QR style
 
-QR must look unique and branded, NOT the plain black-and-white default: rounded dots, rounded corner eyes, dark navy or dark maroon dots on a WHITE background, small Goonj logo in the center, error correction level H so the logo does not break scanning. Keep a quiet zone (white margin). QR content = "GOONJ:" + pass_token. Must scan reliably from a cracked or low-brightness phone screen; test with the scanner in Part 4.
+Rounded dots, rounded 7×7 corner finder eyes, dark navy (`#1b2a4a`) on white, 4-module quiet zone, centered Goonj logo (~18% width with white halo), error correction level H. Content = `"GOONJ:" + pass_token`. High-DPI (`devicePixelRatio`) canvas scaled fluidly via CSS `clamp(180px, 68vw, 280px)` so it never overflows narrow (320 px) screens.
 
-## Admin features (route /admin, lazy chunk)
+## Admin features (route `/admin`, lazy chunk)
 
-A0 Login: Admin ID + common Password. On success a signed httpOnly cookie (12h). Panel top shows "Logged in as <Name>". Dashboard counters: Registered, Passes issued, Waiting, Attended, Limit.
+A0 Login & Dashboard: Admin ID + role Password -> 12h signed `httpOnly` cookie. Header shows `"Logged in as <Name>"`. Dashboard shows:
+   - **Setup Checklist card** (green/red per item): (1) Event details configured, (2) Active branches added, (3) Roll data uploaded (total + per-branch count summary), (4) Pass limit set, (5) Homepage published, (6) At least one active photo frame, (7) Event Photo Drive links (marked Optional), (8) Registration open.
+   - Counters: Registered, Passes issued, Waiting, Attended, Limit; Registration Open/Close toggle; Edit event details (Super); Start new event (Super); Download backup.
 
-A1 "Admin access": table of admin IDs with Name, Active, Last login, Online-now (last seen under 10 min). Super Admin can add regular admin IDs (ID + Name), remove (deactivate) IDs, change the common regular-admin password, and change the separate Super Admin password. All regular admins share the common admin password; Super Admins authenticate with a separate Super Admin password and are created only through the provisioning script.
+A1 "Admin access": list admins (ID, Name, Role, Active, Online-now, Last login); Super Admin adds/deactivates regular admins and rotates common Admin password or Super Admin password independently.
 
-A2 "Students data": (a) Registered students: searchable paged table + Download .docx (also CSV). (b) Attended students: same, with attended time and "entered by" admin name.
+A2 "Students data" & Branch Charts:
+   - Dependency-free accessible **SVG/CSS grouped bar chart** (Registered vs. Attended per branch, sorted by registered descending, exact counts + attendance % labels, colour-blind-safe palette + pattern/labels, `aria-label`s, **"Show as table"** toggle, responsive down to 360 px, auto-refreshes every 30 s ONLY while tab is visible + manual Refresh button + "Last updated" timestamp, backed by `GET /api/admin/stats/branches`).
+   - Searchable paged Registered & Attended tables + `.csv` and `.docx` exports (showing branch name from `branches`).
 
-A3 "QR data": (a) Limit setting (e.g. 1000) with "Increase limit" any time. Only the first N passes get QR; the rest become waiting. (b) Waiting list in registration order; per row "Approve" button, plus select multiple and "Approve selected". (c) Roll master list (allowed roll numbers, optional names): search, add one, bulk upload via CSV or paste, delete one, delete all (typed confirmation). Registration works only if roll no. exists here. (d) "Reset pass" for a student (admin only) so a student who lost their pass can register the device again.
+A3 "QR data": Pass limit increase (Super Admin), Waiting list single/bulk approval, Roll Master global search & single-pass reset.
 
-A4 "Add": gallery manager. Upload photos (compress client-side to WebP: thumb 400px and full 1280px, target <= 200 KB) and delete; add/remove Drive links (title + https URL; only https://drive.google.com or https://docs.google.com allowed).
+A4 "Add" (Gallery photos): client-side WebP compression (400 px thumb + 1280 px full, <= 200 KB), toggle **"Show on homepage"** per photo, delete photo. Generic Drive link creation removed (superseded by A10 Photo Drive); any pre-existing legacy `kind='link'` rows are displayed once in a read-only "Deprecated legacy links" box so admins can copy them into Photo Drive without silent data loss.
 
-A5 "Approve" (scanner): opens camera, scans QR, shows student card (name, roll, branch, status). Big green "APPROVE ENTRY" button marks attended. Red banners: ALREADY ENTERED (with time + admin name), NOT CONFIRMED (waiting), INVALID QR. Manual "Search by roll no." fallback.
+A5 "Approve" (gate scanner): rear camera QR scan + torch toggle + manual roll search. Student card displays name, roll no., canonical branch name (and `year`/`section` from `roll_master` when available), and status. Big green `APPROVE ENTRY` button; red `ALREADY ENTERED` (with time + admin name), `NOT CONFIRMED`, `INVALID QR` banners.
 
-A6 "Logs": audit log (time, admin name, action, detail) readable by all admins.
+A6 "Logs": paginated searchable audit log of every admin write.
 
-A7 Super Admin only: "Start new event" (name, date, venue, limit) which makes a fresh active event; old data stays archived and exportable.
+A7 Event lifecycle (Super Admin): Edit active event details (`name, event_date, venue`) and atomic Start new event.
 
-## Data model (Postgres; RLS ENABLED on every table with NO policies, so the browser never reaches the DB directly)
+A8 "Branches" & Branch-wise Student Data:
+   - Single source of truth for branches (Super Admin: add, rename, reorder, activate/deactivate).
+   - One card per branch showing `{ in_master, registered, attended }` counts and actions: **Upload CSV/XLSX**, **Download CSV template**, **View students** (paged/searchable list of `roll_no, name, year, section`), and **Delete branch data** (Super Admin, warns with count of already-registered students whose passes remain untouched).
+   - Browser upload wizard (on-demand `read-excel-file` chunk for `.xlsx` + built-in RFC-4180 parser for `.csv`): file select (<= 5,000 rows/file) -> header auto-detect & column mapping (`roll_no` and `name` required; `year` and `section` optional; remaining mapped/unmapped columns stored in server-only `extra` jsonb) -> client validation & preview (`valid`, `invalid` including scientific-notation `1.23E+11` detection, `duplicate-in-file`) -> batched server import (`<= 500` rows/request via transactional RPC in `merge` or Super-Admin `replace` mode) -> conflict report (`conflicts[]` for rolls belonging to another branch, never moved unless Super Admin explicitly confirms force-move) -> downloadable CSV result report.
 
-events(id, name, event_date, venue, pass_limit int, registration_open bool, is_active bool, created_at)
+A9 "Photo frames" (Super Admin): manage up to 12 Photo Booth overlays: add, replace in-place (same `id`, increments `version`, cache-busted public URL), remove (typed confirmation), reorder, active/inactive toggle. Client validates PNG/WebP with alpha channel, exact 4:5 aspect ratio (tolerance ±1%), width >= 1080 px, converts in browser to `1080×1350` WebP (<= 250 KB) + `200×250` WebP thumbnail (<= 20 KB), uploads via signed URLs to `frames` bucket.
 
-branches(id, name, sort)
+A10 "Photo Drive" (all admins): configure `upload_drive_url` and `main_drive_url` on the active event (add, update, replace, clear), HTTPS-only allow-listed to `drive.google.com` and `docs.google.com`, with a **"Test link"** button and read-only view of any deprecated legacy Drive links from `gallery_items`.
 
-roll_master(event_id, roll_no, name null, UNIQUE(event_id, roll_no))
+A11 "Homepage" (all admins edit/publish; Super Admin revert/reset): structured form per section (`hero`, `event`, `announcements` max 10, `timeline` max 20, `about`, `contact`, `footer`, plus shortcut/preview of gallery photos flagged `show_on_homepage`), **live preview** rendering the real `Landing` component with draft state, **Save & Publish**, revision history list (last 20 revisions) with **Revert** (Super Admin), and **Reset to defaults** (Super Admin, typed confirmation).
 
-registrations(id uuid, event_id, name, branch, roll_no, pass_token UNIQUE, status ('confirmed'|'waiting'), created_at, approved_by null, approved_at null, attended_at null, attended_by null, UNIQUE(event_id, roll_no))
+A12 "Guide": in-app reference (`frontend/src/content/guide.js`, mirrored in `docs/GUIDE.md`) listing every code, admin-panel, and operational setting (`WHAT`, `WHERE`, `WHO`, `REDEPLOY?`).
+
+## Data model (Postgres; RLS ENABLED on every table with NO policies, service_role grants only)
+
+events(id, name, event_date, venue, pass_limit int, registration_open bool, is_active bool, upload_drive_url text null, main_drive_url text null, created_at)
+
+branches(id, name UNIQUE, sort int, active bool)
+
+roll_master(event_id FK, roll_no, name null, branch_id FK branches(id) null, year text null, section text null, extra jsonb default '{}', PK(event_id, roll_no)) -- index (event_id, branch_id)
+
+registrations(id uuid PK, event_id FK, name, branch text, branch_id FK branches(id) null, roll_no, pass_token UNIQUE, status ('confirmed'|'waiting'), created_at, approved_by null, approved_at null, attended_at null, attended_by null, UNIQUE(event_id, roll_no)) -- indexes (pass_token), (event_id, status, created_at), (event_id, attended_at), (event_id, branch_id)
 
 admins(id text PK, name, is_super bool, active bool, created_at, last_login, last_seen)
 
-settings(key PK, value)  -- bcrypt hash of common admin password
+settings(key PK, value) -- `admin_password_hash`, `super_password_hash`, `admin_pwd_version`, `super_pwd_version`
 
 admin_logins(id, admin_id, ip, user_agent, at)
 
-gallery_items(id, kind ('photo'|'link'), title, thumb_path, full_path, url, sort, created_at)
+login_attempts(ip, admin_id, fails, window_start, PK(ip, admin_id))
+
+gallery_items(id, kind ('photo'|'link'), title, thumb_path, full_path, url, sort, show_on_homepage bool default false, deprecated bool default false, created_at)
+
+photo_frames(id, name, frame_path, thumb_path, version int default 1, sort int default 0, active bool default true, updated_by text null, created_at, updated_at)
+
+site_content(event_id PK FK events(id), content jsonb, version int default 1, updated_by text, updated_at)
+
+site_content_revisions(id PK, event_id FK events(id), version int, content jsonb, saved_by text, saved_at, UNIQUE(event_id, version))
 
 audit_log(id, at, admin_id, admin_name, action, detail jsonb)
 
-recover_attempts(roll_no, event_id, fails, window_start)
+recover_attempts(roll_no, event_id, fails, window_start, PK(roll_no, event_id))
 
-Indexes on registrations(pass_token), (event_id, status, created_at), (event_id, attended_at).
+Storage buckets:
+- `gallery`: public read, no anon write, 256 KiB max, `image/webp, image/jpeg, image/png`.
+- `frames`: public read, no anon write, 512 KiB max, `image/webp, image/png`.
 
 ## Business rules
 
-R1 roll_no normalized everywhere: trim, remove inner spaces, UPPERCASE.
+R1–R10 unchanged in spirit, with R2 & R10 extended by R11–R16 below:
 
-R2 register_student is ONE Postgres function (RPC) in a transaction: check registration_open -> roll exists in roll_master else ROLL_NOT_FOUND -> not already registered else ALREADY_REGISTERED -> lock the event row (FOR UPDATE) -> count confirmed -> status = confirmed if count < pass_limit else waiting -> insert with random 128-bit pass_token. Exactly the limit under 600 parallel requests. No duplicates ever.
+R1 `roll_no` normalized everywhere: trim, remove inner spaces, UPPERCASE (`^[A-Z0-9]{3,12}$`). Scientific-notation strings (e.g. `1.23E+11`) are rejected at import time with a clear message.
 
-R3 QR content = "GOONJ:" + pass_token. NEVER the roll number.
+R2 `register_student` is ONE atomic Postgres RPC: check `registration_open` -> validate branch is active in `branches` -> check roll exists in `roll_master` else `ROLL_NOT_FOUND` -> check `roll_master.branch_id` matches chosen branch (when `roll_master.branch_id` is set) else `ROLL_BRANCH_MISMATCH` -> check not already registered else `ALREADY_REGISTERED` -> lock event row (`FOR UPDATE`) -> count confirmed -> `'confirmed'` if `< pass_limit` else `'waiting'` -> insert copying `branch_id` and canonical branch name with 128-bit random `pass_token`.
 
-R4 Admin approve of waiting student = status confirmed (override limit), logged.
+R3 QR content = `"GOONJ:" + pass_token`. NEVER the roll number.
 
-R5 mark_attended is atomic: UPDATE ... WHERE token matches AND status='confirmed' AND attended_at IS NULL. If 0 rows, return the reason (already entered / waiting / invalid).
+R4 Admin approve of waiting student = status `confirmed` (override limit), logged.
 
-R6 recover_pass(roll, name): compare normalized name with roll_master name. Max 5 wrong attempts per roll per 15 minutes, then lock with a clear message. If the master has no name for that roll, refuse and tell the student to contact the desk.
+R5 `mark_attended` is atomic (`UPDATE ... WHERE pass_token = p_token AND status = 'confirmed' AND attended_at IS NULL`).
 
-R7 Admin login: ID must exist and be active, password bcrypt-checked against settings; rate-limit 5 failures / 15 min per (IP + ID). Update last_login, insert admin_logins.
+R6 `recover_pass(roll, name)`: case/whitespace-insensitive name match against `roll_master`, max 5 wrong attempts per roll per 15 min.
 
-R8 Every admin write is recorded in audit_log.
+R7 Admin login: persistent DB rate-limit 5 failures / 15 min per `(IP + ID)`; regular vs. Super passwords strictly separated and session-versioned.
 
-R9 Public endpoints must NOT rate-limit per IP (college WiFi shares one IP).
+R8 Every admin write is recorded in `audit_log`.
 
-R10 Only Super Admin can add/remove regular admins, change the common admin password or the separate Super Admin password, increase the pass limit, edit event details, manage branches, or start a new event.
+R9 Public endpoints must NOT rate-limit per IP.
 
-## Security
+R10 Role permissions follow the Permission Matrix above.
 
-Service-role key only in Vercel env. httpOnly + Secure + SameSite=Strict cookies. zod on every endpoint. Security headers + CSP in vercel.json. Admin API checks the JWT and the admin's active flag on EVERY request. Photo upload via short-lived signed upload URLs. No secrets in git; .env.example only.
+R11 Single source of truth for branches: `branches` is the authoritative table. `roll_master.branch_id` and `registrations.branch_id` reference `branches(id)`. `roll_master.extra` JSONB is strictly server/admin-only and must NEVER be returned by any public endpoint.
 
-## Performance
+R12 Branch batch import (`import_branch_rolls` RPC, <= 500 rows/call): transactional per batch. If an imported roll already exists in `roll_master` for the same event under a *different* `branch_id`, it is reported in `conflicts[]` and NEVER moved silently (only a Super Admin passing explicit force-move may reassign it, which also updates any matching registration's `branch_id` and `branch` text). `replace` or branch-data deletion never deletes or invalidates rows in `registrations`, and the UI/API reports how many already-registered students belong to that branch beforehand.
 
-Vercel functions region bom1, Supabase region Mumbai. Static assets CDN-cacheable. Paginate every admin list (50/page). No realtime subscriptions. Indexed queries only. Waiting-status polling jittered and only while visible. A daily cron pings /api/health so the free Supabase project never pauses.
+R13 Branch statistics (`get_branch_stats` RPC): computed in one aggregate query; sums across branches (plus any legacy unassigned bucket) must equal Dashboard event counters (`registered`, `confirmed`, `waiting`, `attended`).
 
-## PWA
+R14 Photo Booth privacy & frame limits: student photos stay 100% client-side (never uploaded or logged). Maximum 12 rows in `photo_frames`. Replacing a frame bumps `version` and appends `?v=<version>` (or versioned object path) so CDN and Workbox serve the new asset cleanly.
 
-manifest (name, short_name, icons 192/512/maskable, display standalone, theme color), Workbox precache for the shell only, runtime cache for gallery images (maxEntries 60, 30 days), network-first for API, NO caching of admin API. Update flow: small "New version available, tap to update" bar; never auto-reload while a pass is on screen.
+R15 Event Photo Drive allow-list: `upload_drive_url` and `main_drive_url` accept only `https://` URLs whose hostname is `drive.google.com` or `docs.google.com` (or `null` to clear). Legacy `gallery_items` rows with `kind = 'link'` are marked `deprecated = true` (never silently deleted).
 
-## Definition of done (every part)
-
-Build passes with no warnings, no console errors, mobile-first (360px), tap friendly, works on slow 3G, README updated, short manual test steps written.
+R16 Homepage CMS (`site_content`): plain text only (no raw HTML, no `dangerouslySetInnerHTML`), strict zod length limits, `https://` URLs only, max 10 announcements, max 20 timeline entries. Every publish increments `version`, records a snapshot in `site_content_revisions`, and prunes revisions beyond the latest 20 per event. `GET /api/public/site` sends `Cache-Control: public, s-maxage=30, stale-while-revalidate=300`.

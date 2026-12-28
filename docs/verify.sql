@@ -1,12 +1,12 @@
 -- =============================================================
 -- Goonj Pass — Read-Only Database Security & Storage Verification
--- Paste into Supabase SQL Editor after running migrations (001, 002, 003, 004).
+-- Paste into Supabase SQL Editor after running migrations (001 through 008).
 -- Every query below is strictly read-only (SELECT only).
 -- =============================================================
 
 -- 1. Application functions in public (excludes Supabase-managed rls_auto_enable):
 --    anon_can_execute and authenticated_can_execute MUST ALL BE FALSE,
---    and service_role_can_execute MUST ALL BE TRUE.
+--    service_role_can_execute MUST ALL BE TRUE, and function_settings MUST show search_path.
 select
   p.oid::regprocedure::text                                    as function_signature,
   p.prosecdef                                                  as security_definer,
@@ -21,7 +21,8 @@ where n.nspname = 'public'
   and p.proname <> 'rls_auto_enable'
 order by 1;
 
--- 2. Public tables RLS: rls_enabled MUST BE TRUE on every table, and policy_count MUST BE 0.
+-- 2. Public tables RLS (all 14 tables after 001–008):
+--    rls_enabled MUST BE TRUE on every table, and policy_count MUST BE 0.
 select
   t.tablename                                                  as table_name,
   t.rowsecurity                                                as rls_enabled,
@@ -34,7 +35,7 @@ where t.schemaname = 'public'
 group by t.tablename, t.rowsecurity
 order by t.tablename;
 
--- 3. Public table privileges (verifies 004_table_grants.sql):
+-- 3. Public table privileges (004–008):
 --    service_role_has_crud MUST ALL BE TRUE, and
 --    anon_has_any_privilege / authenticated_has_any_privilege MUST ALL BE FALSE
 --    (covers SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER).
@@ -62,8 +63,9 @@ where n.nspname = 'public'
   and c.relkind = 'r'
 order by c.relname;
 
--- 4. Gallery storage bucket: public = true, file_size_limit = 262144,
---    allowed_mime_types = {image/webp,image/jpeg,image/png}.
+-- 4. Storage buckets (`gallery` and `frames`):
+--    gallery: public = true, file_size_limit = 262144, {image/webp,image/jpeg,image/png}
+--    frames : public = true, file_size_limit = 524288, {image/webp,image/png}
 select
   id,
   name,
@@ -71,4 +73,15 @@ select
   file_size_limit,
   allowed_mime_types
 from storage.buckets
-where id = 'gallery';
+where id in ('gallery', 'frames')
+order by id;
+
+-- 5. Storage write policies check: anon/authenticated MUST have 0 INSERT/UPDATE/DELETE policies on storage.objects.
+select
+  policyname,
+  roles,
+  cmd
+from pg_policies
+where schemaname = 'storage'
+  and tablename  = 'objects'
+  and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL');

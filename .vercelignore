@@ -5,6 +5,10 @@ backend/.env.*
 backend/config/admin-credentials.json
 backend/config/admin-credentials.local.json
 backend/config/*.local.json
+data/
+*.csv
+*.xlsx
+*.xls
 backend/test
 backend/db
 backend/scripts

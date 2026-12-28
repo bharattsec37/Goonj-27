@@ -10,7 +10,12 @@ const MUST_BE_IGNORED = [
   'backend/config/admin-credentials.json',
   'backend/config/admin-credentials.local.json',
   'backend/.env',
+  'data/real-students.csv',
+  'students.csv',
+  'students.xlsx',
 ];
+
+const ALLOWED_DATA_FIXTURE_PREFIXES = ['backend/test/fixtures/', 'e2e/fixtures/'];
 
 const errors = [];
 
@@ -20,10 +25,33 @@ for (const rel of MUST_BE_IGNORED) {
   } catch {
     errors.push(`${rel} is NOT covered by .gitignore`);
   }
+}
 
-  const tracked = execFileSync('git', ['ls-files', rel], { cwd: root, encoding: 'utf8' }).trim();
-  if (tracked) {
-    errors.push(`${rel} is tracked in Git (MUST NEVER be committed)`);
+const allTracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' })
+  .split(/\r?\n/)
+  .map((s) => s.trim().replace(/\\/g, '/'))
+  .filter(Boolean);
+
+for (const tracked of allTracked) {
+  if (
+    tracked === 'backend/config/admin-credentials.json' ||
+    tracked === 'backend/config/admin-credentials.local.json' ||
+    tracked === 'backend/.env'
+  ) {
+    errors.push(`${tracked} is tracked in Git (MUST NEVER be committed)`);
+  }
+
+  if (tracked.startsWith('data/')) {
+    errors.push(`${tracked} is inside data/ and tracked in Git (real student data MUST NEVER be committed)`);
+  }
+
+  if (/\.(csv|xlsx|xls)$/i.test(tracked)) {
+    const allowed = ALLOWED_DATA_FIXTURE_PREFIXES.some((prefix) => tracked.startsWith(prefix));
+    if (!allowed) {
+      errors.push(
+        `${tracked} is a spreadsheet/CSV file outside test fixtures (real student data MUST NEVER be committed)`,
+      );
+    }
   }
 }
 
@@ -58,9 +86,11 @@ for (const file of walkJs(path.join(root, 'frontend', 'src'))) {
 }
 
 if (errors.length > 0) {
-  process.stderr.write('✗ Git & credential safety check FAILED:\n');
+  process.stderr.write('✗ Git, credential & student-data safety check FAILED:\n');
   for (const e of errors) process.stderr.write(`  - ${e}\n`);
   process.exit(1);
 }
 
-process.stdout.write('✓ Git & credential safety check passed (credential files ignored, untracked, and unused at runtime).\n');
+process.stdout.write(
+  '✓ Git, credential & student-data safety check passed (secrets & CSV/XLSX ignored, untracked, and unused at runtime).\n',
+);

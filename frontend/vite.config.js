@@ -80,7 +80,7 @@ export default defineConfig({
       manifest: {
         name: 'Goonj Pass',
         short_name: 'Goonj',
-        description: 'QR entry pass — Goonj Around the World cultural fest',
+        description: 'College cultural fest QR entry pass',
         start_url: '/',
         scope: '/',
         display: 'standalone',

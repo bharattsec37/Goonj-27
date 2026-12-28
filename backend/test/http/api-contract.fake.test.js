@@ -89,7 +89,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     const reg1 = await call('POST', '/api/register', {
       body: {
         event_id: eventId,
-        name: 'Priya Sharma',
+        name: 'Test Student One',
         branch: 'Computer Science',
         roll_no: ' 123 456 ',
       },
@@ -102,7 +102,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     const dup = await call('POST', '/api/register', {
       body: {
         event_id: eventId,
-        name: 'Priya Sharma',
+        name: 'Test Student One',
         branch: 'Computer Science',
         roll_no: '123456',
       },
@@ -114,7 +114,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     const reg2 = await call('POST', '/api/register', {
       body: {
         event_id: eventId,
-        name: 'Rahul Kumar',
+        name: 'Test Student Two',
         branch: 'Information Technology',
         roll_no: '234567',
       },
@@ -146,7 +146,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
 
     // 7. Recovery success + NO_MASTER_NAME + 5-fail lockout
     const recOk = await call('POST', '/api/recover', {
-      body: { event_id: eventId, roll_no: '123456', name: '  PRIYA   sharma ' },
+      body: { event_id: eventId, roll_no: '123456', name: '  TEST   student one ' },
     });
     expect(recOk.status).toBe(200);
     expect(recOk.data.pass_token).toBe(reg1.data.pass_token);
@@ -172,7 +172,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
       expect(wrong.data.code).toBe('NAME_MISMATCH');
     }
     const locked = await call('POST', '/api/recover', {
-      body: { event_id: eventId, roll_no: '234567', name: 'Rahul Kumar' },
+      body: { event_id: eventId, roll_no: '234567', name: 'Test Student Two' },
     });
     expect(locked.status).toBe(429);
     expect(locked.data.code).toBe('RECOVER_LOCKED');
@@ -185,7 +185,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     const closed = await call('POST', '/api/register', {
       body: {
         event_id: eventId,
-        name: 'Ananya Singh',
+        name: 'Test Student Three',
         branch: 'Mechanical',
         roll_no: '345678',
       },
@@ -345,7 +345,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     const reg = await call('POST', '/api/register', {
       body: {
         event_id: 1,
-        name: 'Priya Sharma',
+        name: 'Test Student One',
         branch: 'Computer Science',
         roll_no: '123456',
       },

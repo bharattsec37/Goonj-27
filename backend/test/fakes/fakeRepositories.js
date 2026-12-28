@@ -45,10 +45,10 @@ export function createFakeRepositoriesForContractTestsOnly({
   ];
 
   const rollMaster = [
-    { event_id: 1, roll_no: '123456', name: 'Priya Sharma' },
-    { event_id: 1, roll_no: '234567', name: 'Rahul Kumar' },
-    { event_id: 1, roll_no: '345678', name: 'Ananya Singh' },
-    { event_id: 1, roll_no: 'NONAME01', name: null },
+    { event_id: 1, roll_no: '123456', name: 'Test Student One', branch_id: 1 },
+    { event_id: 1, roll_no: '234567', name: 'Test Student Two', branch_id: 2 },
+    { event_id: 1, roll_no: '345678', name: 'Test Student Three', branch_id: 3 },
+    { event_id: 1, roll_no: 'NONAME01', name: null, branch_id: 1 },
   ];
 
   const registrations = [];
@@ -100,6 +100,28 @@ export function createFakeRepositoriesForContractTestsOnly({
 
   return {
     async ping() {},
+
+    async getSetupSignals(eventId) {
+      const activeBranches = branches
+        .filter((b) => b.active)
+        .sort((a, b) => a.sort - b.sort)
+        .map((b) => ({
+          id: b.id,
+          name: b.name,
+          roll_count: rollMaster.filter(
+            (r) => r.event_id === Number(eventId) && r.branch_id === b.id,
+          ).length,
+        }));
+      const totalRolls = rollMaster.filter((r) => r.event_id === Number(eventId)).length;
+      const assigned = activeBranches.reduce((sum, b) => sum + b.roll_count, 0);
+      return {
+        activeBranches,
+        totalRolls,
+        unassignedRolls: Math.max(0, totalRolls - assigned),
+        homepagePublished: false,
+        activeFrames: 0,
+      };
+    },
 
     events: {
       async getActive() {

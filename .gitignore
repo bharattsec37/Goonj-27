@@ -11,6 +11,12 @@ backend/.env.*
 backend/config/admin-credentials.json
 backend/config/admin-credentials.local.json
 backend/config/*.local.json
+data/
+*.csv
+*.xlsx
+*.xls
+!backend/test/fixtures/**
+!e2e/fixtures/**
 playwright-report
 test-results
 .local-dev-db.json

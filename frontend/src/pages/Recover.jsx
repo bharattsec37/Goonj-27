@@ -119,7 +119,7 @@ export default function Recover() {
                 setRoll(e.target.value);
                 setFieldErr((p) => ({ ...p, roll: '' }));
               }}
-              placeholder="e.g. 123456"
+              placeholder="Enter roll number"
               autoComplete="off"
               autoCapitalize="characters"
               maxLength={12}

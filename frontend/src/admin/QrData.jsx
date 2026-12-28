@@ -346,13 +346,13 @@ function RollMasterSection({ eventId }) {
       {/* Bulk upload */}
       <div className="card stack-sm">
         <h4 style={{ fontWeight:700 }}>Bulk upload</h4>
-        <p className="text-muted" style={{ fontSize:'0.85rem' }}>Paste roll numbers or upload a CSV. One roll per line. Optional name after a comma: <code>123456,Priya Sharma</code></p>
+        <p className="text-muted" style={{ fontSize:'0.85rem' }}>Paste roll numbers or upload a CSV. One roll per line. Optional name after a comma: <code>ROLL_NO,Full Name</code></p>
         <textarea
           className="form-input"
           rows={6}
           value={bulkText}
           onChange={e => { setBulkText(e.target.value); setBulkPreview(null); }}
-          placeholder={'123456\n234567,Rahul Kumar\n345678'}
+          placeholder={'ROLL001,Full Name\nROLL002,Full Name'}
           style={{ fontFamily:'monospace', fontSize:'0.85rem' }}
         />
         <button className="btn btn-secondary" onClick={handleBulkParse} disabled={!bulkText.trim()}>

@@ -108,13 +108,13 @@ test('Student flow: landing -> register -> styled QR decodes with qr-scanner -> 
   await page.getByRole('button', { name: /Grab your pass/i }).click();
   await expect(page).toHaveURL(/\/home/);
 
-  await page.getByLabel('Full Name').fill('Priya Sharma');
+  await page.getByLabel('Full Name').fill('Test Student One');
   await page.getByLabel('Branch').selectOption({ label: 'Computer Science' });
   await page.getByLabel('Roll Number').fill('123456');
   await page.getByRole('button', { name: /Generate your pass/i }).click();
 
   await expect(page).toHaveURL(/\/pass$/);
-  await expect(page.getByText('Priya Sharma')).toBeVisible();
+  await expect(page.getByText('Test Student One')).toBeVisible();
   await expect(page.getByText('✓ Confirmed')).toBeVisible();
   await expect(page.locator('canvas')).toBeVisible();
   await expect(page.getByText('Generating QR…')).toHaveCount(0);
@@ -136,7 +136,7 @@ test('Student flow: landing -> register -> styled QR decodes with qr-scanner -> 
   // Switch browser offline and navigate/reload /pass — Service Worker precached shell + localStorage must render offline
   await context.setOffline(true);
   await page.goto('/pass');
-  await expect(page.getByText('Priya Sharma')).toBeVisible();
+  await expect(page.getByText('Test Student One')).toBeVisible();
   await expect(page.getByText('Roll: 123456')).toBeVisible();
   await expect(page.locator('canvas')).toBeVisible();
   await expect(page.getByText('Generating QR…')).toHaveCount(0);
@@ -155,7 +155,7 @@ test('Admin flow: Super Admin login -> Dashboard, Branches, Guide, and Gate Scan
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         event_id: 1,
-        name: 'Rahul Kumar',
+        name: 'Test Student Two',
         branch: 'Information Technology',
         roll_no: '234567',
       }),
@@ -168,6 +168,7 @@ test('Admin flow: Super Admin login -> Dashboard, Branches, Guide, and Gate Scan
 
   await expect(page.getByText(/Logged in as ★ Super Admin/i)).toBeVisible();
   await expect(page.getByText('Passes issued')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Setup checklist' })).toBeVisible();
 
   // Navigate to Branches manager and add a branch
   await page.getByRole('button', { name: /Branches/i }).click();
@@ -191,7 +192,7 @@ test('Admin flow: Super Admin login -> Dashboard, Branches, Guide, and Gate Scan
   await page.getByLabel('Roll number for manual lookup').fill('234567');
   await page.getByRole('button', { name: /^Look up$/i }).click();
 
-  await expect(page.getByText('Rahul Kumar')).toBeVisible();
+  await expect(page.getByText('Test Student Two')).toBeVisible();
   await page.getByRole('button', { name: /APPROVE ENTRY/i }).click();
   await expect(page.getByText('ENTRY APPROVED')).toBeVisible();
 

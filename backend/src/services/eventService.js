@@ -7,7 +7,33 @@ export function createEventService({ repositories }) {
     async getDashboard() {
       const event = await events.getActive();
       if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event found.');
-      const counts = await registrations.counts(event.id);
+      const [counts, signals] = await Promise.all([
+        registrations.counts(event.id),
+        repositories.getSetupSignals
+          ? repositories.getSetupSignals(event.id)
+          : Promise.resolve({
+              activeBranches: [],
+              totalRolls: 0,
+              unassignedRolls: 0,
+              homepagePublished: false,
+              activeFrames: 0,
+            }),
+      ]);
+
+      const eventConfigured = Boolean(
+        event.name &&
+          event.name.trim() &&
+          event.name !== 'Event Not Configured' &&
+          !/^Goonj 2025/i.test(event.name) &&
+          event.venue &&
+          event.venue.trim() &&
+          event.venue !== 'TBD' &&
+          event.event_date,
+      );
+
+      const uploadDriveSet = Boolean(event.upload_drive_url);
+      const mainDriveSet = Boolean(event.main_drive_url);
+
       return {
         ok: true,
         event: {
@@ -17,10 +43,50 @@ export function createEventService({ repositories }) {
           venue: event.venue,
           pass_limit: event.pass_limit,
           registration_open: event.registration_open,
+          upload_drive_url: event.upload_drive_url ?? null,
+          main_drive_url: event.main_drive_url ?? null,
         },
         counters: {
           ...counts,
           limit: event.pass_limit,
+        },
+        checklist: {
+          event_details: {
+            ok: eventConfigured,
+            detail: eventConfigured
+              ? `${event.name} · ${event.event_date} · ${event.venue}`
+              : 'Set real event name, date, and venue',
+          },
+          branches_added: {
+            ok: signals.activeBranches.length > 0,
+            count: signals.activeBranches.length,
+          },
+          roll_data_uploaded: {
+            ok: signals.totalRolls > 0,
+            total: signals.totalRolls,
+            unassigned: signals.unassignedRolls,
+            per_branch: signals.activeBranches,
+          },
+          pass_limit_set: {
+            ok: Number(event.pass_limit) > 0,
+            limit: event.pass_limit,
+          },
+          homepage_published: {
+            ok: signals.homepagePublished,
+          },
+          photo_frame_added: {
+            ok: signals.activeFrames > 0,
+            count: signals.activeFrames,
+          },
+          drive_links: {
+            optional: true,
+            ok: uploadDriveSet || mainDriveSet,
+            upload_set: uploadDriveSet,
+            main_set: mainDriveSet,
+          },
+          registration_open: {
+            ok: Boolean(event.registration_open),
+          },
         },
       };
     },
