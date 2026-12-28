@@ -59,3 +59,24 @@ jobs:
           PG_TEST_URL: postgresql://postgres:ci_ephemeral_pg_password@localhost:5432/goonj_test
           ALLOW_DESTRUCTIVE_TESTS: 'yes'
         run: npm run test:sql
+
+  windows-dev-launcher:
+    name: Windows Dev Launcher Smoke (CVE-2024-27980)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify dev launcher starts backend + Vite on Windows and stops cleanly
+        working-directory: backend
+        run: npx vitest run test/unit/dev-launcher.test.js
