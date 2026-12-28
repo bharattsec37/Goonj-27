@@ -1,7 +1,8 @@
 import { conflict, forbidden, fromRpcFailure, notFound } from '../lib/errors.js';
 
 export function createEventService({ repositories }) {
-  const { events, branches, registrations, rollMaster, gallery, audit } = repositories;
+  const { events, branches, registrations, rollMaster, gallery, photoFrames, siteContent, audit } =
+    repositories;
 
   return {
     async getDashboard() {
@@ -239,12 +240,20 @@ export function createEventService({ repositories }) {
       const event = queryEventId ? await events.getById(queryEventId) : await events.getActive();
       if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event.');
 
-      const [regRows, rollRows, branchRows, galleryRows] = await Promise.all([
+      const [regRows, rollRows, branchRows, galleryRows, frameRows, siteRow] = await Promise.all([
         registrations.backupRows(event.id),
         rollMaster.exportRows(event.id),
         branches.listAll(),
         gallery.listAll(),
+        photoFrames ? photoFrames.listAll() : Promise.resolve([]),
+        siteContent ? siteContent.getByEvent(event.id) : Promise.resolve(null),
       ]);
+
+      const branchNameById = new Map(branchRows.map((b) => [b.id, b.name]));
+      const enrichedRollMaster = rollRows.map((r) => ({
+        ...r,
+        branch_name: r.branch_id != null ? (branchNameById.get(r.branch_id) ?? null) : null,
+      }));
 
       await audit.append(admin, 'DOWNLOAD_BACKUP', { event_id: event.id });
 
@@ -252,15 +261,17 @@ export function createEventService({ repositories }) {
       return {
         filename: `goonj-backup-event${event.id}-${datePart}.json`,
         payload: {
-          schema_version: 1,
+          schema_version: 2,
           sensitive_notice:
-            'CONFIDENTIAL: Contains active QR pass_token secrets. Store encrypted and never share publicly.',
+            'CONFIDENTIAL: Contains active QR pass_token secrets. Store encrypted and never share publicly or commit to Git.',
           exported_at: new Date().toISOString(),
           event,
           branches: branchRows,
           registrations: regRows,
-          roll_master: rollRows,
+          roll_master: enrichedRollMaster,
           gallery_items: galleryRows,
+          photo_frames: frameRows,
+          site_content: siteRow,
         },
       };
     },

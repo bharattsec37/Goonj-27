@@ -26,16 +26,20 @@ Supabase Free permits 2 active projects simultaneously. Never run automated or l
 1. In Supabase Dashboard, click **New project** twice (or start with `dev`):
    - `goonj-dev` — Region: **South Asia (Mumbai) `ap-south-1`**
    - `goonj-prod` — Region: **South Asia (Mumbai) `ap-south-1`** (matches Vercel function region `bom1`)
-2. In **each** project, open **SQL Editor → New query** and execute the four migrations **in exact numerical order**:
-   1. `backend/db/migrations/001_init.sql` (tables, indexes, RLS enabled with zero policies, seed rows, core RPCs)
+2. In **each** project, open **SQL Editor → New query** and execute the eight migrations **in exact numerical order**:
+   1. `backend/db/migrations/001_init.sql` (core 10 tables, indexes, RLS enabled with zero policies, core RPCs)
    2. `backend/db/migrations/002_security_and_storage.sql` (revokes `PUBLIC`/`anon`/`authenticated` execution on all functions, grants `service_role`, sets default privileges, fixes `pgcrypto` `search_path`, creates public `gallery` bucket with 256 KiB & image MIME limits)
    3. `backend/db/migrations/003_hardening_and_features.sql` (explicit `search_path` on all functions, `branches.active`, single-active-event index, normalized roll CHECK constraints, persistent `login_attempts` limiter, separate `super_password_hash` + `pwd_version` session invalidation, atomic `start_new_event` RPC)
-   4. `backend/db/migrations/004_table_grants.sql` (**required before running `provision` or starting the backend** — Supabase projects can leave newly created `public` tables without `SELECT/INSERT/UPDATE/DELETE` grants for `service_role` while leaving `TRUNCATE` on `anon`/`authenticated`, which otherwise causes `"permission denied for table settings"`; `004` revokes all table/sequence privileges from `PUBLIC`, `anon`, and `authenticated`, grants table CRUD + sequence `USAGE/SELECT` strictly to `service_role`, and sets matching `ALTER DEFAULT PRIVILEGES` for future objects)
+   4. `backend/db/migrations/004_table_grants.sql` (**required before running `provision` or starting the backend** — grants `SELECT/INSERT/UPDATE/DELETE` on tables and `USAGE/SELECT` on sequences strictly to `service_role`, revokes `TRUNCATE` and all other privileges from `PUBLIC`/`anon`/`authenticated`, and sets matching `ALTER DEFAULT PRIVILEGES`)
+   5. `backend/db/migrations/005_branch_student_data.sql` (neutralizes untouched demo seeds, adds `branch_id`/`year`/`section`/`extra` to `roll_master` and `branch_id` to `registrations`, enforces `ROLL_BRANCH_MISMATCH`, adds `import_branch_rolls`, `clear_branch_rolls`, `get_branch_stats`)
+   6. `backend/db/migrations/006_photo_frames.sql` (`photo_frames` table + public-read `frames` bucket with 512 KiB WebP/PNG limit and `service_role`-only writes)
+   7. `backend/db/migrations/007_event_photo_drive.sql` (`events.upload_drive_url` & `events.main_drive_url` HTTPS Drive CHECK constraints + non-destructive deprecation of legacy gallery link rows + `show_on_homepage`)
+   8. `backend/db/migrations/008_site_content.sql` (`site_content` + `site_content_revisions` keeping latest 20 revisions + `publish_site_content` RPC)
 3. Paste and run `docs/verify.sql` (read-only). Confirm:
-   - Query 1: every function has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`.
-   - Query 2: all 11 tables have `rls_enabled = true` and `policy_count = 0`.
-   - Query 3: all 11 tables have `service_role_has_crud = true`, `anon_has_any_privilege = false`, and `authenticated_has_any_privilege = false`.
-   - Query 4: `gallery` bucket exists (`public = true`, `file_size_limit = 262144`, `allowed_mime_types = {image/webp,image/jpeg,image/png}`).
+   - Query 1: every application function (excluding Supabase-managed `rls_auto_enable`) has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`, and pinned `search_path`.
+   - Query 2: all 14 tables have `rls_enabled = true` and `policy_count = 0`.
+   - Query 3: all 14 tables have `service_role_has_crud = true`, `anon_has_any_privilege = false`, and `authenticated_has_any_privilege = false`.
+   - Query 4 & 5: `gallery` (`262144` bytes) and `frames` (`524288` bytes) buckets exist with `public = true` and 0 write policies on `storage.objects`.
 
 ---
 
@@ -95,7 +99,7 @@ Authentication uses **two strictly separated password hashes** in Supabase `sett
    }
    ```
    Rules enforced by the script:
-   - Passwords must be ≥ 12 characters with uppercase, lowercase, and digits, must not be placeholders, and must not contain the Admin ID.
+   - Passwords must be 8–16 characters, must not be placeholders, and must not contain the Admin ID.
    - All regular admins in `"admins"` **must carry the exact same common password**.
    - `"superAdmin"` **must have a different password** from the regular admins.
 3. Run provisioning:

@@ -32,14 +32,29 @@ async function main() {
 
   const db = createDb(loadDbEnv());
 
+  const oldBranchNameById = new Map();
   if (Array.isArray(backup.branches) && backup.branches.length > 0) {
     for (const b of backup.branches) {
+      if (b.id != null) oldBranchNameById.set(b.id, b.name);
       const { error } = await db
         .from('branches')
-        .upsert({ name: b.name, sort: b.sort ?? 0, active: b.active ?? true }, { onConflict: 'name' });
+        .upsert(
+          { name: b.name, sort: b.sort ?? 0, active: b.active ?? true },
+          { onConflict: 'name' },
+        );
       if (error) throw new Error(`Branches restore failed: ${error.message}`);
     }
   }
+
+  const { data: liveBranches, error: lbErr } = await db.from('branches').select('id, name');
+  if (lbErr) throw new Error(`Could not read branches after upsert: ${lbErr.message}`);
+  const branchIdByName = new Map((liveBranches ?? []).map((b) => [b.name.toLowerCase(), b.id]));
+
+  const resolveBranchId = (oldId, branchName) => {
+    const candidateName = branchName || (oldId != null ? oldBranchNameById.get(oldId) : null);
+    if (!candidateName) return null;
+    return branchIdByName.get(String(candidateName).trim().toLowerCase()) ?? null;
+  };
 
   await db.from('events').update({ is_active: false }).eq('is_active', true);
 
@@ -51,6 +66,8 @@ async function main() {
       venue: backup.event.venue,
       pass_limit: backup.event.pass_limit,
       registration_open: false,
+      upload_drive_url: backup.event.upload_drive_url ?? null,
+      main_drive_url: backup.event.main_drive_url ?? null,
       is_active: true,
     })
     .select('id')
@@ -64,6 +81,10 @@ async function main() {
       event_id: eventId,
       roll_no: r.roll_no,
       name: r.name ?? null,
+      branch_id: resolveBranchId(r.branch_id, r.branch_name),
+      year: r.year ?? null,
+      section: r.section ?? null,
+      extra: r.extra && typeof r.extra === 'object' ? r.extra : {},
     }));
     const { error } = await db.from('roll_master').insert(rolls);
     if (error) throw new Error(`Roll master restore failed: ${error.message}`);
@@ -74,6 +95,7 @@ async function main() {
       event_id: eventId,
       name: r.name,
       branch: r.branch,
+      branch_id: resolveBranchId(r.branch_id, r.branch),
       roll_no: r.roll_no,
       pass_token: r.pass_token,
       status: r.status,
@@ -87,9 +109,22 @@ async function main() {
     if (error) throw new Error(`Registrations restore failed: ${error.message}`);
   }
 
+  if (backup.site_content?.content && typeof backup.site_content.content === 'object') {
+    const { error: scErr } = await db.from('site_content').upsert({
+      event_id: eventId,
+      content: backup.site_content.content,
+      version: backup.site_content.version ?? 1,
+      updated_by: backup.site_content.updated_by ?? 'restore-backup',
+      updated_at: new Date().toISOString(),
+    });
+    if (scErr) throw new Error(`Site content restore failed: ${scErr.message}`);
+  }
+
   process.stdout.write(
     `✓ Restored event "${backup.event.name}" (new event_id=${eventId}) with ` +
-      `${backup.roll_master.length} master rolls and ${backup.registrations.length} registrations.\n`,
+      `${backup.roll_master.length} master rolls, ${backup.registrations.length} registrations, ` +
+      `and ${backup.site_content ? 'published homepage content' : 'default homepage'}.\n` +
+      `  Note: If restoring into a brand-new Supabase project, re-upload gallery images and Photo Booth frames via the Admin Panel so Storage bucket objects match.\n`,
   );
 }
 

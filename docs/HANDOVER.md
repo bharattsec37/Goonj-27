@@ -31,15 +31,19 @@ Supabase Free allows **2 active projects**, which fits `goonj-dev` + `goonj-prod
 
 1. Open `https://supabase.com/dashboard` → **New project**.
 2. Create `goonj-prod` (and optionally `goonj-dev` for testing) in region **South Asia (Mumbai) — `ap-south-1`**.
-3. In **SQL Editor → New query**, paste and run these four files **in exact order**:
+3. In **SQL Editor → New query**, paste and run all eight migrations **in exact order**:
    1. `backend/db/migrations/001_init.sql`
    2. `backend/db/migrations/002_security_and_storage.sql`
    3. `backend/db/migrations/003_hardening_and_features.sql`
    4. `backend/db/migrations/004_table_grants.sql`
+   5. `backend/db/migrations/005_branch_student_data.sql`
+   6. `backend/db/migrations/006_photo_frames.sql`
+   7. `backend/db/migrations/007_event_photo_drive.sql`
+   8. `backend/db/migrations/008_site_content.sql`
 4. Paste and run `docs/verify.sql` (read-only). Confirm:
-   - Every function row has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`.
-   - Every table row has `rls_enabled = true`, `policy_count = 0`, `service_role_has_crud = true`, and `anon_has_any_privilege = false` / `authenticated_has_any_privilege = false`.
-   - Bucket `gallery` exists with `public = true` and `file_size_limit = 262144`.
+   - Every application function row has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`.
+   - All 14 table rows have `rls_enabled = true`, `policy_count = 0`, `service_role_has_crud = true`, and `anon_has_any_privilege = false` / `authenticated_has_any_privilege = false`.
+   - Buckets `gallery` (`262144` bytes) and `frames` (`524288` bytes) exist with `public = true` and 0 write policies.
 
 ### 3. Configure `backend/.env` Locally (5 min)
 
@@ -58,7 +62,7 @@ Supabase Free allows **2 active projects**, which fits `goonj-dev` + `goonj-prod
 
 1. Copy `backend/config/admin-credentials.example.json` to `backend/config/admin-credentials.json` (gitignored automatically).
 2. Edit `backend/config/admin-credentials.json`:
-   - Give every regular admin in `"admins"` their own `"id"` and `"name"`, and the **same strong common `"password"`** (≥ 12 chars, upper + lower + digit).
+   - Give every regular admin in `"admins"` their own `"id"` and `"name"`, and the **same strong common `"password"`** (8–16 chars).
    - Give `"superAdmin"` a **separate strong `"password"`** (must differ from the regular admin password).
 3. Run the provisioning script:
    ```bash
@@ -68,7 +72,7 @@ Supabase Free allows **2 active projects**, which fits `goonj-dev` + `goonj-prod
 
 ### 5. Optional: Restore Previous Backup OR Configure New Year's Event (5 min)
 
-- **Starting a new year fresh (recommended):** After deploying (Step 6), log into `/admin` with your Super Admin ID and Super Admin password → click **+ New event** (or **✎ Edit details** on the seeded event), update **Branches**, and upload this year's **Roll Master** list.
+- **Starting a new year fresh (recommended):** After deploying (Step 6), log into `/admin` with your Super Admin ID and Super Admin password → follow the **Setup checklist** card on **Dashboard** (**Edit details**, **Branches** + `.csv`/`.xlsx` branch uploads, **QR data** pass limit, **Homepage** live editor, **Photo frames**, and **Photo Drive**). Real student data never touches Git.
 - **Restoring a backup JSON into a new database:**
   ```bash
   npm run restore-backup -w backend -- --file path/to/goonj-backup.json --confirm-restore
