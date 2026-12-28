@@ -271,4 +271,37 @@ Vitest unit + integration (fake repositories via DI) in CI. `npm run test:db` (r
 | Q7 | Limit increase is super-only today; SPEC A3 does not say. | Keep super-only. |
 | Q8 | New API endpoints (6.2). | Approve. |
 
-**STOP. Waiting for your reply "APPROVED" (plus any answers above).**
+---
+
+## 9. Resolution Ledger (Updated after Phases 1–4)
+
+| ID | Status After Fix | Verification / File Evidence |
+|---|---|---|
+| D1 | **FIXED** | `frontend/vite.config.js` (`navigateFallback: '/index.html'`, `clientsClaim: true`, `offline.html` deleted). Verified in Playwright `e2e/smoke.spec.js` (online + offline reload). |
+| D2 | **FIXED** | `frontend/src/lib/api.js` + `frontend/src/components/ErrorBanner.jsx` (`offline` / `server` / `business` separation, non-destructive retry). |
+| D3 | **FIXED** | `local-db.js` deleted; `backend/src/config/env.js` fail-fast zod check (`backend/test/unit/env.test.js`). Fake double isolated to `backend/test/fakes/fakeRepositories.js`. |
+| D4 | **FIXED** | `backend/scripts/provision-admins.js` + `backend/scripts/set-admin-password.mjs` (`backend/test/unit/credentials.test.js`). |
+| D5 | **FIXED (UI/HTTP); Real-DB pending owner `003` run** | All admin pages + manual scanner exercised in Playwright (`e2e/smoke.spec.js`); real Supabase verification awaits owner running `003` + `provision-admins.js`. |
+| D6 | **FIXED** | `api/index.js` is a 1-line re-export of `backend/src/app.js`; `vercel.json` uses standard `/api/(.*) -> /api/index.js`. |
+| N1 | **FIXED** | `002_security_and_storage.sql` (confirmed applied on dev Supabase by owner) + `003_hardening_and_features.sql` + `anon-lockdown.supabase.test.js` + `postgres-migrations.sql.test.js`. |
+| N2 | **FIXED** | `login_attempts` table + `login_is_locked` / `login_record_failure` / `login_clear` RPCs in `003_hardening_and_features.sql` & `backend/src/repositories/loginAttempts.js`. |
+| N3 | **FIXED** | `admin_pwd_version` & `super_pwd_version` stored in `settings`, embedded in JWT (`pv`), checked on every request (`api-contract.fake.test.js`). |
+| N4 | **FIXED** | `backend/src/lib/search.js` (`backend/test/unit/csv-search.test.js`). |
+| N5 | **FIXED** | `backend/src/lib/csv.js` + `fetchAll` pagination in `backend/src/repositories/support.js` (`backend/test/unit/csv-search.test.js`). |
+| N6 | **FIXED** | `recover_pass` in `003_hardening_and_features.sql` uses `pg_advisory_xact_lock` and counts unknown-roll probes against the 5-attempt window. |
+| N7 | **FIXED** | Dynamic `eventName` stored in pass payload (`Audience.jsx`, `Recover.jsx`, `PassScreen.jsx`); static copy centralized in `frontend/src/content/landing.js`. |
+| N8 | **FIXED** | `idx_events_single_active` partial unique index + atomic `start_new_event` RPC in `003_hardening_and_features.sql`. |
+| N9 | **FIXED** | `branches.active` + branch validation in `register_student` (`003`) + `Branches.jsx` & `EditEventModal` in `Dashboard.jsx`. |
+| N10 | **FIXED** | `gallery` bucket created with `262144` byte & image MIME limits in `002_security_and_storage.sql` (verified on dev Supabase by owner). |
+| N11 | **FIXED** | Same-origin function `urlPattern` callbacks in `frontend/vite.config.js`. |
+| N12 | **FIXED** | `processingRef` & stable `handleScanResult` in `frontend/src/admin/Scanner.jsx`. |
+| N13 | **FIXED** | Admin names joined onto `attended_by_name` in `studentsService.js` and `scanService.js` (verified in `api-contract.fake.test.js` & `e2e/smoke.spec.js`). |
+| N14 | **FIXED** | Generic DB error response + optional `Bearer CRON_SECRET` verification in `backend/src/services/publicService.js`. |
+| N15 | **FIXED** | `backend/scripts/lib/destructiveGuard.js` (`ALLOW_DESTRUCTIVE_TESTS=yes` + `DEV_PROJECT_URL` match) wired into concurrency/load/auth/supabase tests. |
+| N16 | **FIXED** | Rewrote `README.md`, `PROGRESS.md`, `docs/SETUP.md`, `docs/RUNBOOK.md`, `docs/GUIDE.md`, `docs/HANDOVER.md`. |
+| N17 | **FIXED** | ESLint 9, Prettier, `.editorconfig`, Vitest, Playwright, and `.github/workflows/ci.yml` added. |
+| N18 | **FIXED** | Central `errorHandler` in `backend/src/middleware/http.js` logs via `pino` with `X-Request-Id` and hides raw `DbError` messages. |
+| N19 | **FIXED** | Strict `z.boolean()` on `setActiveBody` + last-Super-Admin guard in `authService.js` + regular-only toggle in `AdminAccess.jsx`. |
+| N20 | **FIXED** | Dummy bcrypt comparison in `backend/src/lib/passwords.js` when account is missing or inactive. |
+| N21 | **FIXED** | Confidential warning added to backup JSON (`eventService.js`) + `backend/scripts/restore-backup.mjs` created. |
+

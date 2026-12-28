@@ -1,41 +1,70 @@
 # Goonj Pass
 
-A QR entry-pass PWA for the Goonj college cultural fest. Students register in the browser or the installed app and receive a QR pass. Committee members scan the QR at the gate and mark attendance. Next year's team reuses it with zero code changes: they only edit data (event details, roll master list, gallery, admins).
+A zero-cost, offline-capable QR entry-pass PWA and gate-scanning system for the **Goonj** college cultural fest (**Around the World** theme: Mexico, Brazil, Africa, USA, Nepal, India). Built to handle 400–500 concurrent student registrations on free tiers (**Vercel Hobby + Supabase Free + GitHub**) and be reused by future batches with data changes only.
 
-Event theme: **Around the World** (Mexico, Brazil, Africa, USA, Nepal, India). All visible copy and colors follow this theme.
+---
 
-## How it works (plain text)
+## Architecture
 
-1. A student opens the site in a phone browser and sees the landing page: previous event photos, upcoming event timeline, and a big "Grab your pass" button. Installing the app is recommended, never required.
-2. When opened as an installed app, the landing page is skipped and Home shows two tabs: Audience and Gallery.
-3. On the Audience tab the student fills Name, Branch and Roll no. and taps "Generate your pass".
-4. The server validates the roll no. against the roll master list for the active event. If confirmed, the student gets a styled QR pass saved on the phone (works offline). If the pass limit is reached, the request goes to a waiting list that a committee member can approve.
-5. If the student reinstalls or clears data, "Get my pass back" restores the pass using Roll no. + Name, matched against the roll master record.
-6. At the gate, a committee member opens the admin panel (route /admin), logs in with an Admin ID and the common password, and uses the Approve scanner: camera scans the QR, the student card appears, one big button marks attendance.
-7. Every admin write is recorded in the audit log. A Super Admin manages admin IDs, the common password, the pass limit, the roll master list, and can start a new event. Old event data stays archived and exportable.
+- **Monorepo (`npm` workspaces, Node 22 LTS):**
+  - `frontend/` — Vite 5 + React 18 (JavaScript), `react-router-dom`, plain CSS variables, `vite-plugin-pwa` (Workbox `generateSW` with `/index.html` SPA navigation fallback), `qrcode` (client-side styled QR with rounded finder eyes, Level H error correction, centered emblem), `qr-scanner` (lazy-loaded inside `/admin`).
+  - `backend/` — Express 5 (`createApp` with dependency injection), `helmet`, `pino` structured logging, `zod` input & fail-fast env validation, `jose` (`httpOnly; Secure; SameSite=Strict` 12-hour JWT cookies with per-role password-version invalidation), `bcryptjs`, `docx` server export, `@supabase/supabase-js` (service-role key confined strictly to `backend/src/repositories/`).
+  - `api/index.js` — 1-line Vercel Serverless Function shim re-exporting `backend/src/app.js` on the same origin (`/api/*`, region `bom1`, daily `/api/health` cron).
+- **Database Security (Supabase Postgres, Mumbai `ap-south-1`):**
+  - Row Level Security (RLS) enabled on all 11 tables with **zero policies** — browser clients can never query tables directly.
+  - All `SECURITY DEFINER` RPCs (`register_student`, `recover_pass`, `approve_waiting`, `mark_attended`, `lookup_pass`, `set_pass_limit`, `reset_pass`, `start_new_event`, `login_*`) pin `search_path = public, extensions`, have `EXECUTE` **revoked** from `PUBLIC`, `anon`, and `authenticated`, and granted exclusively to `service_role`.
+- **Role & Credential Separation:**
+  - Regular Admins share one common password (`admin_password_hash`) with individual Admin IDs and names for gate accountability.
+  - Super Admins authenticate with a completely separate password (`super_password_hash`) and are created only via `backend/scripts/provision-admins.js` from a gitignored local JSON file (`backend/config/admin-credentials.json`). Rotating either password never affects the other role and immediately invalidates old sessions for the rotated role.
 
-## Architecture (plain text)
+---
 
-- Frontend: Vite + React in plain JavaScript, react-router, plain CSS with CSS variables, system font stack. No UI library.
-- PWA: vite-plugin-pwa (Workbox). Precache the app shell only (<= 3 MB), runtime cache for gallery images, network-first for API calls, no caching of admin API. The admin area is lazy-loaded as a separate chunk.
-- Backend: Vercel serverless functions in /api (Node 20, region bom1). Every endpoint validates input with zod. Public endpoints never rate-limit per IP because college WiFi shares one IP.
-- Database: Supabase Postgres (region Mumbai) reached only from server code via supabase-js with the service-role key. RLS is enabled on every table with no policies, so the browser can never touch the database directly. Registration, approval and attendance are atomic Postgres functions (RPC).
-- Auth: admins log in with an ID plus one common password (bcrypt hash stored in settings). A signed httpOnly JWT cookie (12h) is checked on every admin request.
-- QR: content is "GOONJ:" + pass_token (never the roll number). Rendered client-side with rounded dots, rounded corner eyes, navy or maroon dots on white, Goonj logo in the center, error correction level H.
-- A daily Vercel cron pings /api/health so the free Supabase project never gets paused.
+## Repository Layout
 
-## Folder map
-
+```text
+api/index.js                     Vercel serverless entry shim -> backend/src/app.js
+frontend/                        Vite + React PWA (student app + lazy /admin bundle)
+  public/icons/                  PWA icons (192, 512, maskable) + QR center logo
+  scripts/                       Bundle-size budget (<= 3 MB) & bundle-secret checks
+  src/content/{landing,guide}.js Static landing schedule & in-app committee guide
+  src/{pages,admin,components,lib}/
+backend/                         Node 22 + Express 5 API
+  .env.example                   Required server & dev-test environment variables
+  config/admin-credentials.example.json
+  db/migrations/                 001_init.sql, 002_security_and_storage.sql, 003_hardening_and_features.sql
+  scripts/                       provision-admins.js, set-admin-password.mjs, restore-backup.mjs, load/concurrency tests
+  src/{config,lib,middleware,repositories,services,routes}/
+  test/{unit,http,sql,supabase,fakes}/
+e2e/                             Playwright browser, Service Worker offline & QR decode smoke suite
+scripts/                         dev.mjs, check-git-safety.mjs, smoke-live.mjs
+docs/                            SETUP.md, RUNBOOK.md, GUIDE.md, HANDOVER.md, verify.sql
 ```
-/docs                  setup and runbook guides for the next team
-/scripts               concurrency, load and bundle-size checks
-/supabase/migrations   database schema and RPC functions
-/public/icons          PWA icons (192 / 512 / maskable)
-/public/photos         previous event photos shown on the landing page
-/src                   student app (landing, home tabs, pass, recover)
-/src/admin             admin panel, lazy loaded (login, scanner, data pages)
-/api                   Vercel serverless functions (public + /api/admin/*)
-/api/_lib              shared server helpers (db, auth, schemas, audit)
+
+---
+
+## Quick Commands
+
+```bash
+npm ci                                      # Install workspace dependencies
+npm run dev                                 # Run backend (:4000) + frontend (:5173, proxies /api)
+npm run build                               # Build PWA + check <=3 MB budget + scan dist/ for secrets
+npm run lint                                # ESLint + git-safety check (credentials & .env untracked)
+npm test                                    # Unit + fake-repository HTTP contract tests (not DB proof)
+npm run test:sql                            # Real Postgres 16 migration, privilege & 600-concurrency suite
+npm run test:e2e                            # Playwright PWA, offline reload, QR decode & admin smoke tests
+npm run provision -w backend                # Provision Admin & Super Admin hashes from gitignored JSON
+npm run set-password -w backend -- --role super
+npm run smoke -- https://<deploy>.vercel.app
 ```
 
-See SPEC.md for the full specification and docs/SETUP.md to run and deploy the project.
+---
+
+## Documentation
+
+- [SPEC.md](SPEC.md) — Product & security specification (`S1`–`S6`, `A0`–`A7`, `R1`–`R10`)
+- [AUDIT.md](AUDIT.md) — Codebase & security audit trail
+- [docs/SETUP.md](docs/SETUP.md) — Click-by-click free Supabase (`dev` + `prod`), credential provisioning & Vercel setup
+- [docs/GUIDE.md](docs/GUIDE.md) — What changes in code vs. Admin Panel vs. operations
+- [docs/RUNBOOK.md](docs/RUNBOOK.md) — Event-day procedures, paused-DB recovery & physical phone manual test list
+- [docs/HANDOVER.md](docs/HANDOVER.md) — Under-1-hour handover guide for next year's committee via GitHub fork + backup
+- [docs/verify.sql](docs/verify.sql) — Read-only SQL verification for function privileges, RLS, and storage bucket

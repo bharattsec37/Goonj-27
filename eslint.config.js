@@ -31,6 +31,12 @@ export default [
   },
   {
     files: ['**/scripts/**/*.{js,mjs}', 'backend/test/**/*.{js,mjs}', 'e2e/**/*.{js,mjs}'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
+    },
     rules: {
       'no-console': 'off',
     },
