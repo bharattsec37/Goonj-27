@@ -1,38 +1,34 @@
 # PROGRESS
 
-## Phase 0 — Audit & Architecture Plan (DONE)
-- Complete SPEC, backend, and security audit documented in `AUDIT.md` (`D1`–`D6`, `N1`–`N21`).
+## Phase 0–4 — Monorepo Restructure, Security Hardening & Core PWA (DONE)
+- Split repository into npm workspaces: `frontend/` (Vite 5 + React 18 PWA) and `backend/` (Node 22 LTS + Express 5) behind `api/index.js`.
+- Applied and verified migrations `001_init.sql` through `004_table_grants.sql` on dev Supabase (RLS on all tables with 0 policies, `service_role`-only CRUD and RPC execution, pinned `search_path = public, extensions`, persistent `login_attempts`, separate Regular vs. Super Admin password hashes + `pwd_version` session invalidation).
+- Fixed Windows `spawn EINVAL` (`CVE-2024-27980`) in `scripts/dev.mjs` using `process.execPath` directly (`backend/test/unit/dev-launcher.test.js` + `windows-latest` CI job).
 
-## Phase 1 — Monorepo Restructure & Fail-Fast Express Core (DONE)
-- Split repository into npm workspaces: `frontend/` (Vite 5 + React 18 PWA) and `backend/` (Node 22 LTS + Express 5).
-- Removed `Start.bat`, `api/_lib/local-db.js`, `frontend/public/offline.html`, and query-string Vercel routing hacks.
-- Added fail-fast environment validation (`backend/src/config/env.js`), layered repositories/services/routes, 1-line Vercel shim (`api/index.js`), ESLint 9, Prettier, `.editorconfig`, bundle-secret scanner, and GitHub Actions CI.
-- User executed and verified migrations `001_init.sql` and `002_security_and_storage.sql` in dev Supabase (`GATE 1` & `GATE 2` cleared).
+## Phase A — Real-Event Readiness & Migrations `005`–`008` (DONE)
+- Updated `SPEC.md` first with Permission Matrix, `S1`–`S8`, `A0`–`A12`, `R1`–`R16`, all 14 tables, `gallery` & `frames` storage buckets, and per-chunk size budgets.
+- Removed all sample/demo content, fake schedules, country strips, and placeholder student names across frontend and docs; unconfigured sections render empty/neutral.
+- Added the 8-item **Setup checklist** card on `frontend/src/admin/Dashboard.jsx`.
+- Wrote `docs/GO-LIVE.md` and enforced `data/`, `*.csv`, `*.xlsx` git blocking in `.gitignore`, `.vercelignore`, and `scripts/check-git-safety.mjs`, plus per-chunk budgets in `frontend/scripts/check-bundle-size.mjs`.
+- Authored non-destructive, idempotent migrations `005_branch_student_data.sql`, `006_photo_frames.sql`, `007_event_photo_drive.sql`, and `008_site_content.sql` + updated `docs/verify.sql`; user approved and applied migrations (`GATE 1` cleared).
 
-## Phase 2 — Security Hardening, Credential Provisioning & Admin Completeness (DONE)
-- Created additive migration `backend/db/migrations/003_hardening_and_features.sql`:
-  - Explicit `search_path = public, extensions` on all 12 application `SECURITY DEFINER` functions with `EXECUTE` revoked from `PUBLIC`/`anon`/`authenticated` and granted strictly to `service_role`.
-  - Added `branches.active`, single-active-event unique index, normalized `roll_no` CHECK constraints, persistent `login_attempts` table + RPCs, separate `super_password_hash` + `pwd_version` session invalidation, branch validation in `register_student`, advisory-locked `recover_pass`, and atomic `start_new_event` RPC.
-- Implemented centralized admin credential provisioning (`backend/config/admin-credentials.example.json`, `backend/scripts/provision-admins.js`, `backend/scripts/set-admin-password.mjs`, `backend/scripts/restore-backup.mjs`, and `scripts/check-git-safety.mjs`).
-- Fixed frontend defects & completed admin views:
-  - `D1` / `N11`: Workbox `navigateFallback: '/index.html'`, `clientsClaim: true`, function `urlPattern` matchers, `logo-64.png` precached.
-  - `D2`: 3-class error taxonomy (`offline`, `server` with code/ref/retry, `business`) via `ErrorBanner.jsx` without losing form input.
-  - `N7`: Dynamic event name saved with pass; no hardcoded `"Goonj 2025"`.
-  - `N12` / `N13`: Stable scanner callback refs (no camera teardown on scan processing) and joined admin names on attendance displays/exports.
-  - Branded QR code upgraded with rounded 7×7 finder corner eyes + centered logo (verified scannable via `qr-scanner`).
-  - Added Super Admin **Edit event details**, **Branches** manager, separate **Common vs. Super password** forms (no UI Super creation), and **Committee Guide** page (`frontend/src/content/guide.js`).
+## Phase B — Six Integrated Production Features (DONE)
+- **F1 Branch-Wise Student Data:** Single-source-of-truth `public.branches`; `roll_master` (`branch_id`, `year`, `section`, private `extra` jsonb) & `registrations.branch_id`; `ROLL_BRANCH_MISMATCH`; transactional 500-row batch `import_branch_rolls` (`merge` / Super-Admin `replace` & `force_move`) and `clear_branch_rolls`; browser RFC-4180 CSV + lazy `read-excel-file/browser` `.xlsx` upload wizard with column mapping, Devanagari/BOM support, scientific-notation rejection (`1.23E+11`), and downloadable CSV result report; canonical branch + year/section on the Gate Scanner card.
+- **F2 Charts in Student Data:** `GET /api/admin/stats/branches` backed by single aggregate query `get_branch_stats`; dependency-free accessible SVG grouped bar chart (**Registered** vs. **Attended** with diagonal stripe pattern, counts, and `%`), **"Show as table"** toggle, and 30 s visible-only auto-refresh.
+- **F3 Pass Alignment Fix:** Reproduced `368 px` overflow at `320 px` and `360 px`, removed global `body { min-width: 360px }`, added `min-width: 0`, `overflow-wrap: anywhere`, `viewport-fit=cover` safe-area insets, and a CSS `clamp()` QR container backed by a high-DPI `devicePixelRatio` `<canvas>` across `/pass`, waiting, and `/recover`.
+- **F4 Photo Booth:** Lazy `/booth` chunk (`~13.4 KB`) linked from `/pass`; camera front/back toggle with mirrored front preview & track cleanup on capture/background/unmount; EXIF-aware file picker downscaled to `<= 2048 px`; `4:5` (`1080×1350`) pan/zoom canvas; untainted CORS + same-origin fallback frame loader; Web Share / JPEG (`q = 0.92`) download with zero server upload; Workbox `frames-images` cache; Super-Admin `PhotoFrames.jsx` (`<= 12` frames, `4:5` alpha PNG/WebP `>= 1080 px` → `<= 250 KB` WebP + `<= 20 KB` 200 px thumb, replace version bump).
+- **F5 Event Photo Drive:** `events.upload_drive_url` & `events.main_drive_url` with strict host allow-list (`drive.google.com`, `docs.google.com`); Admin `PhotoDrive.jsx` with Test link, Clear, Drive sharing guide, and non-destructive deprecated legacy link display; Student `Gallery.jsx` two-bar section with disabled **Coming Soon** cards (no `href`) when unset.
+- **F6 Homepage Content Management:** `site_content` + 20-revision `site_content_revisions` + `publish_site_content` RPC; `GET /api/public/site` (`Cache-Control: public, s-maxage=30, stale-while-revalidate=300`) cached offline by Workbox; Admin `HomepageEditor.jsx` with live `Landing` preview, gallery homepage photo flags, active announcements on `/landing` and `/home`, and Super-Admin Revert/Reset.
+- **Docs & Backup v2:** Upgraded backup/restore to `schema_version: 2` (backwards-compatible with `v1`) and updated `guide.js`, `docs/GUIDE.md`, `docs/RUNBOOK.md`, `docs/SETUP.md`, `docs/HANDOVER.md`, and `README.md`.
 
-## Phase 3 — Automated Test Suites & CI (DONE)
-- Unit & credential provisioning tests (`backend/test/unit/*.test.js`): env fail-fast, CSV formula neutralization, PostgREST filter sanitization, missing/invalid/placeholder/collision/overwrite credential rules, gitignore & untracked assertions.
-- Express HTTP contract & role-isolation suite (`backend/test/http/api-contract.fake.test.js` backed by clearly named `createFakeRepositoriesForContractTestsOnly`).
-- Real Postgres 16 migration, function-privilege, RLS & 600-concurrency SQL suite (`backend/test/sql/postgres-migrations.sql.test.js` — runs automatically in GitHub Actions `postgres:16-alpine` service container).
-- Dev Supabase anon-key lockdown suite (`backend/test/supabase/anon-lockdown.supabase.test.js` — guarded by `ALLOW_DESTRUCTIVE_TESTS=yes` and `DEV_PROJECT_URL`).
-- Playwright browser, Service Worker offline reload, `qr-scanner` canvas decode & Admin E2E smoke suite (`e2e/smoke.spec.js`).
-
-## Phase 4 — Documentation & Handover Readiness (DONE)
-- Rewrote `README.md`, `docs/SETUP.md`, `docs/RUNBOOK.md` (including 8-item physical phone manual test list), `docs/GUIDE.md`, `docs/HANDOVER.md`, and `docs/verify.sql`.
+## Phase C — Automated Verification & Budgets (DONE)
+- **Unit (`backend/test/unit/`):** Env fail-fast, CSV formula escaping, PostgREST search sanitization, Windows dev-launcher, credential provisioning, CSV/XLSX parser fixtures (BOM, Devanagari, scientific notation, numeric cells, duplicates, blank rows), Drive host allow-list, and site-content Zod schema.
+- **HTTP Contract & Permission Matrix (`backend/test/http/`):** Complete Regular vs. Super Admin `403` permission matrix, CDN `Cache-Control` headers, `ROLL_BRANCH_MISMATCH`, `stats/branches == dashboard` totals invariant, frame max-12 & version bump, and 20-revision retention.
+- **SQL (`backend/test/sql/` & `backend/test/supabase/`):** Migrations `001`–`008`, 14-table RLS & `service_role`-only grants, 16-function lockdown & `search_path`, `gallery` + `frames` buckets, `import_branch_rolls` conflict/replace semantics, `get_branch_stats` ground-truth equality, 20-revision cap, and 600-parallel registration concurrency (`500` confirmed / `100` waiting / `0` duplicates).
+- **Playwright E2E (`e2e/`):** 8-viewport pass/waiting/recover geometry (`320–768 px`, landscape, `200%` font scale, 60-char name), synthetic `.xlsx` upload & SVG chart counts, Chromium fake-camera `1080×1350` JPEG Photo Booth export + Super-Admin frame CRUD + regular-admin `403`, Coming Soon vs. configured Drive links, Homepage live preview/publish, and offline `/landing` + `/pass` reloads.
 
 ## Exact Next Step for Project Owner
-1. Run `backend/db/migrations/003_hardening_and_features.sql` followed by `docs/verify.sql` in your dev Supabase SQL Editor.
-2. Fill `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`, and `CRON_SECRET` in `backend/.env`, create `backend/config/admin-credentials.json` from the example file, and run `npm run provision -w backend` (then delete the plaintext JSON file).
-3. Run `ALLOW_DESTRUCTIVE_TESTS=yes npm run test:supabase -w backend` locally against your dev Supabase project to execute the live anon-key RPC lockdown test, and push to the `refactor` branch (`git checkout -b refactor && git push -u origin refactor`) to watch GitHub Actions run the `postgres:16-alpine` 600-concurrency SQL suite and Vercel build a preview deployment before merging to `main`.
+1. Run `docs/verify.sql` in your dev Supabase SQL Editor to double-check all 5 read-only security queries across all 14 tables, 16 functions, and 2 buckets (`gallery`, `frames`).
+2. Run the live dev-Supabase anon-key lockdown suite from your terminal:
+   `ALLOW_DESTRUCTIVE_TESTS=yes npm run test:supabase -w backend`
+3. Follow `docs/GO-LIVE.md` to create `goonj-prod`, apply `001`–`008`, provision production credentials, set Vercel Production env vars, push your reviewed branch, and load real branch `.csv`/`.xlsx` files exclusively through `/admin` (never Git).

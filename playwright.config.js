@@ -15,7 +15,11 @@ export default defineConfig({
     ...(process.env.CI ? {} : { channel: 'chrome' }),
     headless: true,
     launchOptions: {
-      args: ['--no-proxy-server'],
+      args: [
+        '--no-proxy-server',
+        '--use-fake-ui-for-media-stream',
+        '--use-fake-device-for-media-stream',
+      ],
     },
   },
 });

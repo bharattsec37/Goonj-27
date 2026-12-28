@@ -217,4 +217,155 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
     expect(waiting).toBe(100);
     expect(tokens.size).toBe(600);
   });
+
+  it('enforces import_branch_rolls semantics (conflicts, replace preserving passes, scientific notation), ROLL_BRANCH_MISMATCH, get_branch_stats ground truth, and 20-revision site_content cap', async () => {
+    const { rows: brRows } = await pool.query(
+      "select id, name from public.branches where name in ('Computer Science', 'Mechanical') order by name",
+    );
+    const csId = brRows.find((b) => b.name === 'Computer Science').id;
+    const mechId = brRows.find((b) => b.name === 'Mechanical').id;
+    await pool.query('update public.branches set active = true where id in ($1, $2)', [
+      csId,
+      mechId,
+    ]);
+
+    // 1. Import into CS: 2 valid + 1 scientific notation invalid
+    const imp1 = (
+      await pool.query('select public.import_branch_rolls($1, $2, $3, $4::jsonb, $5, $6, $7) as r', [
+        1,
+        csId,
+        'merge',
+        JSON.stringify([
+          { roll_no: 'CS7001', name: 'SQL Student One', year: 'TE', section: 'A' },
+          { roll_no: 'CS7002', name: 'SQL Student Two', year: 'BE', section: 'B' },
+          { roll_no: '1.23E+11', name: 'Bad Excel Number' },
+        ]),
+        false,
+        'SUPER01',
+        'Super Admin',
+      ])
+    ).rows[0].r;
+
+    expect(imp1.ok).toBe(true);
+    expect(imp1.added).toBe(2);
+    expect(imp1.invalid).toHaveLength(1);
+
+    // 2. Attempting to import CS7001 under Mechanical without force_move produces a CONFLICT
+    const impConflict = (
+      await pool.query('select public.import_branch_rolls($1, $2, $3, $4::jsonb, $5, $6, $7) as r', [
+        1,
+        mechId,
+        'merge',
+        JSON.stringify([{ roll_no: 'CS7001', name: 'SQL Student One' }]),
+        false,
+        'ADMIN01',
+        'Regular Admin',
+      ])
+    ).rows[0].r;
+    expect(impConflict.conflicts).toHaveLength(1);
+    expect(impConflict.conflicts[0].roll_no).toBe('CS7001');
+
+    // 3. ROLL_BRANCH_MISMATCH when student tries Mechanical for CS7001
+    const mismatch = (
+      await pool.query('select public.register_student($1, $2, $3, $4) as r', [
+        1,
+        'SQL Student One',
+        'Mechanical',
+        'CS7001',
+      ])
+    ).rows[0].r;
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.code).toBe('ROLL_BRANCH_MISMATCH');
+
+    // 4. Register under Computer Science succeeds and mark_attended returns year + section
+    const regOk = (
+      await pool.query('select public.register_student($1, $2, $3, $4) as r', [
+        1,
+        'SQL Student One',
+        'Computer Science',
+        'CS7001',
+      ])
+    ).rows[0].r;
+    expect(regOk.ok).toBe(true);
+
+    // Even if waiting (because 500 confirmed were filled in previous test), approve and mark attended
+    if (regOk.status === 'waiting') {
+      const { rows: regIdRows } = await pool.query(
+        'select id from public.registrations where pass_token = $1',
+        [regOk.pass_token],
+      );
+      await pool.query('select public.approve_waiting($1, $2, $3)', [
+        regIdRows[0].id,
+        'SUPER01',
+        'Super Admin',
+      ]);
+    }
+    const attended = (
+      await pool.query('select public.mark_attended($1, $2, $3) as r', [
+        regOk.pass_token,
+        'ADMIN01',
+        'Gate Admin',
+      ])
+    ).rows[0].r;
+    expect(attended.ok).toBe(true);
+    expect(attended.year).toBe('TE');
+    expect(attended.section).toBe('A');
+
+    // 5. Replace mode on CS removes CS7001 from roll_master, reports affected_registrations >= 1, and preserves pass
+    const replaced = (
+      await pool.query('select public.import_branch_rolls($1, $2, $3, $4::jsonb, $5, $6, $7) as r', [
+        1,
+        csId,
+        'replace',
+        JSON.stringify([{ roll_no: 'CS7999', name: 'New Master Roll' }]),
+        false,
+        'SUPER01',
+        'Super Admin',
+      ])
+    ).rows[0].r;
+    expect(replaced.ok).toBe(true);
+    expect(replaced.affected_registrations).toBeGreaterThanOrEqual(1);
+
+    const lookupStillValid = (
+      await pool.query('select public.lookup_pass($1) as r', [regOk.pass_token])
+    ).rows[0].r;
+    expect(lookupStillValid.ok).toBe(true);
+    expect(lookupStillValid.status).toBe('confirmed');
+
+    // 6. get_branch_stats totals match direct ground-truth SQL counts
+    const stats = (await pool.query('select public.get_branch_stats($1) as r', [1])).rows[0].r;
+    const { rows: gtReg } = await pool.query(
+      `select
+         count(*)::int as registered,
+         count(*) filter (where status = 'confirmed')::int as confirmed,
+         count(*) filter (where status = 'waiting')::int as waiting,
+         count(*) filter (where attended_at is not null)::int as attended
+       from public.registrations where event_id = 1`,
+    );
+    const { rows: gtRm } = await pool.query(
+      'select count(*)::int as in_master from public.roll_master where event_id = 1',
+    );
+    expect(stats.totals.in_master).toBe(gtRm[0].in_master);
+    expect(stats.totals.registered).toBe(gtReg[0].registered);
+    expect(stats.totals.confirmed).toBe(gtReg[0].confirmed);
+    expect(stats.totals.waiting).toBe(gtReg[0].waiting);
+    expect(stats.totals.attended).toBe(gtReg[0].attended);
+
+    // 7. publish_site_content retains at most 20 revisions
+    for (let i = 1; i <= 24; i += 1) {
+      await pool.query('select public.publish_site_content($1, $2::jsonb, $3, $4, $5)', [
+        1,
+        JSON.stringify({ hero: { title: `SQL Rev ${i}` } }),
+        'SUPER01',
+        'Super Admin',
+        'PUBLISH_SITE_CONTENT',
+      ]);
+    }
+    const { rows: revCount } = await pool.query(
+      'select count(*)::int as cnt, min(version)::int as min_v, max(version)::int as max_v from public.site_content_revisions where event_id = 1',
+    );
+    expect(revCount[0].cnt).toBe(20);
+    expect(revCount[0].min_v).toBe(5);
+    expect(revCount[0].max_v).toBe(24);
+  });
 });

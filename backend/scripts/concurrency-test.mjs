@@ -22,16 +22,19 @@
  *   2. Roll numbers TEST0001 … TEST0600 must exist in roll_master for that event.
  *      Run the seed SQL at the bottom of this file comment block to add them.
  *
- * Seed SQL (run in Supabase SQL Editor before the test):
+ * Seed SQL (run in dev Supabase SQL Editor before the test — NEVER on prod):
  * ─────────────────────────────────────────────────────
- *   insert into roll_master (event_id, roll_no, name)
- *   select 1, 'TEST' || lpad(n::text, 4, '0'), 'Student ' || n
+ *   update public.branches set active = true where name = 'Computer Science';
+ *   update public.events set pass_limit = 500, registration_open = true where id = 1;
+ *   insert into public.roll_master (event_id, roll_no, name, branch_id)
+ *   select 1, 'TEST' || lpad(n::text, 4, '0'), 'Student ' || n,
+ *          (select id from public.branches where name = 'Computer Science')
  *   from generate_series(1, 600) as n
  *   on conflict do nothing;
  *
  *   -- Also add one roll with no name, for the NO_MASTER_NAME test
- *   insert into roll_master (event_id, roll_no, name)
- *   values (1, 'NONAME01', null)
+ *   insert into public.roll_master (event_id, roll_no, name, branch_id)
+ *   values (1, 'NONAME01', null, (select id from public.branches where name = 'Computer Science'))
  *   on conflict do nothing;
  * ─────────────────────────────────────────────────────
  */

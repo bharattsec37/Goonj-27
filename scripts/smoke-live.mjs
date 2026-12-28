@@ -37,7 +37,7 @@ async function run() {
     report(false, 'GET /api/health', err.message);
   }
 
-  // 2. /api/public/config
+  // 2. /api/public/config, /api/public/site, and /api/frames
   try {
     const res = await fetch(`${base}/api/public/config`);
     const json = await res.json().catch(() => ({}));
@@ -48,6 +48,32 @@ async function run() {
     );
   } catch (err) {
     report(false, 'GET /api/public/config', err.message);
+  }
+
+  try {
+    const res = await fetch(`${base}/api/public/site`);
+    const json = await res.json().catch(() => ({}));
+    const cc = res.headers.get('cache-control') || '';
+    report(
+      res.status === 200 && json.ok === true && cc.includes('s-maxage=30'),
+      'GET /api/public/site (CDN cached s-maxage=30)',
+      `status=${res.status} cache-control=${cc}`,
+    );
+  } catch (err) {
+    report(false, 'GET /api/public/site', err.message);
+  }
+
+  try {
+    const res = await fetch(`${base}/api/frames`);
+    const json = await res.json().catch(() => ({}));
+    const cc = res.headers.get('cache-control') || '';
+    report(
+      res.status === 200 && json.ok === true && cc.includes('s-maxage=60'),
+      'GET /api/frames (CDN cached s-maxage=60)',
+      `status=${res.status} frames=${json.frames?.length ?? 0}`,
+    );
+  } catch (err) {
+    report(false, 'GET /api/frames', err.message);
   }
 
   // 3. /landing HTML + security headers

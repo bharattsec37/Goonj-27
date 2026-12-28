@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, refactor]
   pull_request:
     branches: [main]
 
@@ -59,6 +59,11 @@ jobs:
           PG_TEST_URL: postgresql://postgres:ci_ephemeral_pg_password@localhost:5432/goonj_test
           ALLOW_DESTRUCTIVE_TESTS: 'yes'
         run: npm run test:sql
+
+      - name: Install Playwright Chromium & run E2E suites (geometry, XLSX, chart, fake-camera booth, Drive, CMS)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
 
   windows-dev-launcher:
     name: Windows Dev Launcher Smoke (CVE-2024-27980)
