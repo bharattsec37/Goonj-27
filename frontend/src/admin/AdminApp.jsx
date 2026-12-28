@@ -8,6 +8,7 @@ import Dashboard from './Dashboard.jsx';
 import Guide from './Guide.jsx';
 import Login from './Login.jsx';
 import Logs from './Logs.jsx';
+import PhotoDrive from './PhotoDrive.jsx';
 import PhotoFrames from './PhotoFrames.jsx';
 import QrData from './QrData.jsx';
 import Scanner from './Scanner.jsx';
@@ -26,6 +27,7 @@ const PAGES = [
   { id: 'qr', label: 'QR data', icon: '🔑' },
   { id: 'branches', label: 'Branches', icon: '🌿' },
   { id: 'frames', label: 'Photo frames', icon: '🎞', superOnly: true },
+  { id: 'drive', label: 'Photo Drive', icon: '📁' },
   { id: 'gallery', label: 'Add', icon: '🖼' },
   { id: 'logs', label: 'Logs', icon: '📜' },
   { id: 'guide', label: 'Guide', icon: '📖' },
@@ -68,6 +70,8 @@ export default function AdminApp() {
         return <Branches />;
       case 'frames':
         return <PhotoFrames />;
+      case 'drive':
+        return <PhotoDrive />;
       case 'gallery':
         return <AddGallery />;
       case 'logs':

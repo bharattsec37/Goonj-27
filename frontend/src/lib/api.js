@@ -177,18 +177,24 @@ export function deleteRollAll(event_id) {
   return req('DELETE', '/api/admin/roll-master', { all: true, event_id, confirm: 'DELETE ALL' });
 }
 
-// Gallery (A4)
+// Gallery (A4) & Event Photo Drive (F5)
 export function listGalleryAdmin() {
   return req('GET', '/api/admin/gallery');
-}
-export function addGalleryLink(data) {
-  return req('POST', '/api/admin/gallery', { kind: 'link', ...data });
 }
 export function requestPhotoUpload(data) {
   return req('POST', '/api/admin/gallery', { kind: 'photo', ...data });
 }
+export function toggleGalleryHomepagePhoto(id, show_on_homepage) {
+  return req('PATCH', '/api/admin/gallery', { id, show_on_homepage });
+}
 export function deleteGalleryItem(id) {
   return req('DELETE', '/api/admin/gallery', { id });
+}
+export function getPhotoDriveAdmin() {
+  return req('GET', '/api/admin/drive');
+}
+export function updatePhotoDriveAdmin({ upload_drive_url, main_drive_url }) {
+  return req('PUT', '/api/admin/drive', { upload_drive_url, main_drive_url });
 }
 
 // Logs (A6)

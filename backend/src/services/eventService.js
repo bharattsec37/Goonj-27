@@ -97,6 +97,49 @@ export function createEventService({ repositories }) {
       return { ok: true, event };
     },
 
+    async getPhotoDrive() {
+      const [event, allGallery] = await Promise.all([events.getActive(), gallery.listAll()]);
+      if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event found.');
+      const deprecatedLinks = allGallery
+        .filter((item) => item.kind === 'link')
+        .map((item) => ({
+          id: item.id,
+          title: item.title,
+          url: item.url,
+          deprecated: Boolean(item.deprecated ?? true),
+        }));
+      return {
+        ok: true,
+        event_id: event.id,
+        upload_drive_url: event.upload_drive_url ?? null,
+        main_drive_url: event.main_drive_url ?? null,
+        deprecated_links: deprecatedLinks,
+      };
+    },
+
+    async updatePhotoDrive(admin, { upload_drive_url: uploadUrl, main_drive_url: mainUrl }) {
+      const event = await events.getActive();
+      if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event found.');
+
+      await events.update(event.id, {
+        upload_drive_url: uploadUrl,
+        main_drive_url: mainUrl,
+      });
+
+      await audit.append(admin, 'UPDATE_EVENT_PHOTO_DRIVE', {
+        event_id: event.id,
+        upload_drive_url: uploadUrl,
+        main_drive_url: mainUrl,
+      });
+
+      return {
+        ok: true,
+        event_id: event.id,
+        upload_drive_url: uploadUrl,
+        main_drive_url: mainUrl,
+      };
+    },
+
     async updateEvent(admin, body) {
       const { event_id: eventId, registration_open: regOpen, name, event_date: eventDate, venue } = body;
       const editingDetails = name !== undefined || eventDate !== undefined || venue !== undefined;

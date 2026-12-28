@@ -60,8 +60,15 @@ export function createPublicService({ repositories, env }) {
     },
 
     async listGallery() {
-      const items = await gallery.listPublic();
-      return { ok: true, items };
+      const [items, event] = await Promise.all([gallery.listPublic(), events.getActive()]);
+      return {
+        ok: true,
+        items,
+        drive: {
+          upload_drive_url: event?.upload_drive_url ?? null,
+          main_drive_url: event?.main_drive_url ?? null,
+        },
+      };
     },
   };
 }

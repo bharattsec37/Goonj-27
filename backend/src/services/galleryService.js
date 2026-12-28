@@ -5,21 +5,12 @@ export function createGalleryService({ repositories }) {
 
   return {
     async listAll() {
-      const items = await gallery.listAll();
+      const all = await gallery.listAll();
+      const items = all.filter((item) => item.kind === 'photo' && !item.deprecated);
       return { ok: true, items };
     },
 
     async create(admin, body) {
-      if (body.kind === 'link') {
-        const { title, url, sort } = body;
-        const row = await gallery.insert({ kind: 'link', title, url, sort });
-        await audit.append(admin, 'ADD_GALLERY_LINK', { id: row.id, title, url });
-        return {
-          ok: true,
-          id: row.id,
-        };
-      }
-
       const safeThumb = body.thumb_name.replace(/[^A-Za-z0-9._-]/g, '_');
       const safeFull = body.full_name.replace(/[^A-Za-z0-9._-]/g, '_');
       const ts = Date.now();
@@ -37,6 +28,8 @@ export function createGalleryService({ repositories }) {
         thumb_path: gallery.publicUrl(thumbPath),
         full_path: gallery.publicUrl(fullPath),
         sort: body.sort,
+        deprecated: false,
+        show_on_homepage: false,
       });
 
       await audit.append(admin, 'ADD_GALLERY_PHOTO', { id: row.id, title: body.title });
@@ -48,6 +41,20 @@ export function createGalleryService({ repositories }) {
         thumb_path: thumbPath,
         full_path: fullPath,
       };
+    },
+
+    async updatePhoto(admin, { id, show_on_homepage: showOnHomepage }) {
+      const item = await gallery.getById(id);
+      if (!item || item.kind !== 'photo') {
+        throw notFound('NOT_FOUND', 'Gallery photo not found.');
+      }
+      await gallery.update(id, { show_on_homepage: showOnHomepage });
+      await audit.append(admin, 'TOGGLE_HOMEPAGE_PHOTO', {
+        id,
+        title: item.title,
+        show_on_homepage: showOnHomepage,
+      });
+      return { ok: true, id, show_on_homepage: showOnHomepage };
     },
 
     async remove(admin, { id }) {

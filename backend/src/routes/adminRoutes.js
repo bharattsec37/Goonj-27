@@ -8,6 +8,7 @@ import {
   branchPatchBody,
   branchPostBody,
   branchStudentsDeleteBody,
+  drivePutBody,
   eventIdQuery,
   eventPatchBody,
   exportQuery,
@@ -17,6 +18,7 @@ import {
   framePostBody,
   frameReplaceBody,
   galleryDeleteBody,
+  galleryPatchBody,
   galleryPostBody,
   loginBody,
   newEventBody,
@@ -174,8 +176,21 @@ export function createAdminRoutes(services) {
     .post(requireAdmin, validate({ body: galleryPostBody }), async (req, res) => {
       res.status(201).json(await services.gallery.create(req.admin, req.valid.body));
     })
+    .patch(requireAdmin, validate({ body: galleryPatchBody }), async (req, res) => {
+      res.status(200).json(await services.gallery.updatePhoto(req.admin, req.valid.body));
+    })
     .delete(requireAdmin, validate({ body: galleryDeleteBody }), async (req, res) => {
       res.status(200).json(await services.gallery.remove(req.admin, req.valid.body));
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/drive')
+    .get(requireAdmin, async (req, res) => {
+      res.status(200).json(await services.event.getPhotoDrive());
+    })
+    .put(requireAdmin, validate({ body: drivePutBody }), async (req, res) => {
+      res.status(200).json(await services.event.updatePhotoDrive(req.admin, req.valid.body));
     })
     .all(methodNotAllowed);
 

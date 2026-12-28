@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalDriveUrlSchema } from './driveUrl.js';
 
 const text = (label, max) =>
   z.string({ required_error: `${label} is required` }).trim().min(1, `${label} is required`).max(max);
@@ -82,30 +83,25 @@ export const rollMasterDeleteBody = z.union([
   z.object({ roll_no: rollNo, event_id: id }),
 ]);
 
-// ── Gallery ─────────────────────────────────────────────────
+// ── Gallery & Event Photo Drive (A4 / F5 / F6) ──────────────
 const sort = z.coerce.number().int().default(0);
-export const galleryPostBody = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('link'),
-    title: text('Title', 200),
-    sort,
-    url: z
-      .string()
-      .url('Must be a valid URL')
-      .refine(
-        (u) => u.startsWith('https://drive.google.com') || u.startsWith('https://docs.google.com'),
-        'Only https://drive.google.com or https://docs.google.com links are allowed',
-      ),
-  }),
-  z.object({
-    kind: z.literal('photo'),
-    title: text('Title', 200),
-    sort,
-    thumb_name: z.string().min(1).max(200),
-    full_name: z.string().min(1).max(200),
-  }),
-]);
+export const galleryPostBody = z.object({
+  kind: z.literal('photo').optional().default('photo'),
+  title: text('Title', 200),
+  sort,
+  thumb_name: z.string().min(1).max(200),
+  full_name: z.string().min(1).max(200),
+});
+export const galleryPatchBody = z.object({
+  id,
+  show_on_homepage: z.boolean(),
+});
 export const galleryDeleteBody = z.object({ id });
+
+export const drivePutBody = z.object({
+  upload_drive_url: optionalDriveUrlSchema,
+  main_drive_url: optionalDriveUrlSchema,
+});
 
 // ── Event and branches ──────────────────────────────────────
 const eventDetails = {

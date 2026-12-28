@@ -34,6 +34,8 @@ export function createFakeRepositoriesForContractTestsOnly({
       venue: 'Main Auditorium',
       pass_limit: passLimit,
       registration_open: registrationOpen,
+      upload_drive_url: null,
+      main_drive_url: null,
       is_active: true,
       created_at: new Date().toISOString(),
     },
@@ -851,8 +853,24 @@ export function createFakeRepositoriesForContractTestsOnly({
     gallery: {
       publicUrl: (p) => `https://example.supabase.co/storage/v1/object/public/gallery/${p}`,
       pathFromPublicUrl: (u) => u?.split('/gallery/')[1] ?? null,
+      seedDeprecatedLink(row) {
+        gallerySeq += 1;
+        galleryItems.push({
+          id: gallerySeq,
+          kind: 'link',
+          deprecated: true,
+          show_on_homepage: false,
+          created_at: new Date().toISOString(),
+          ...row,
+        });
+      },
       async listPublic() {
-        return [...galleryItems];
+        return galleryItems.filter((g) => g.kind === 'photo' && !g.deprecated);
+      },
+      async listHomepagePhotos() {
+        return galleryItems.filter(
+          (g) => g.kind === 'photo' && !g.deprecated && Boolean(g.show_on_homepage),
+        );
       },
       async listAll() {
         return [...galleryItems];
@@ -862,9 +880,19 @@ export function createFakeRepositoriesForContractTestsOnly({
       },
       async insert(row) {
         gallerySeq += 1;
-        const created = { id: gallerySeq, created_at: new Date().toISOString(), ...row };
+        const created = {
+          id: gallerySeq,
+          deprecated: false,
+          show_on_homepage: false,
+          created_at: new Date().toISOString(),
+          ...row,
+        };
         galleryItems.push(created);
         return { id: gallerySeq };
+      },
+      async update(id, patch) {
+        const found = galleryItems.find((g) => g.id === Number(id));
+        if (found) Object.assign(found, patch);
       },
       async remove(id) {
         const idx = galleryItems.findIndex((g) => g.id === Number(id));

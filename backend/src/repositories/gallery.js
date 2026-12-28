@@ -14,7 +14,21 @@ export function createGalleryRepository(db, env) {
       return unwrap(
         await db
           .from('gallery_items')
-          .select('id, kind, title, thumb_path, full_path, url, sort')
+          .select('id, kind, title, thumb_path, full_path, sort, show_on_homepage')
+          .eq('kind', 'photo')
+          .eq('deprecated', false)
+          .order('sort', { ascending: true })
+          .order('id', { ascending: true }),
+      );
+    },
+    async listHomepagePhotos() {
+      return unwrap(
+        await db
+          .from('gallery_items')
+          .select('id, title, thumb_path, full_path, sort')
+          .eq('kind', 'photo')
+          .eq('deprecated', false)
+          .eq('show_on_homepage', true)
           .order('sort', { ascending: true })
           .order('id', { ascending: true }),
       );
@@ -33,6 +47,9 @@ export function createGalleryRepository(db, env) {
     },
     async insert(row) {
       return unwrap(await db.from('gallery_items').insert(row).select('id').single());
+    },
+    async update(id, patch) {
+      unwrap(await db.from('gallery_items').update(patch).eq('id', id));
     },
     async remove(id) {
       unwrap(await db.from('gallery_items').delete().eq('id', id));
