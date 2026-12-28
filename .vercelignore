@@ -2,8 +2,9 @@
 .env.*
 backend/.env
 backend/.env.*
-backend/config/*.local.json
+backend/config/admin-credentials.json
 backend/config/admin-credentials.local.json
+backend/config/*.local.json
 backend/test
 backend/db
 backend/scripts

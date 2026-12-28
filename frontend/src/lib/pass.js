@@ -1,34 +1,23 @@
 /**
- * src/lib/pass.js
- * localStorage helpers and QR canvas renderer.
+ * frontend/src/lib/pass.js
+ * localStorage helpers and branded QR canvas renderer.
  */
 
 const LS_KEY = 'goonj_pass';
 
-// ── localStorage ─────────────────────────────────────────────
-
-/**
- * Save pass data to localStorage.
- * @param {{ token: string, name: string, roll: string, branch: string, status: string }} data
- */
 export function savePass(data) {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(data));
   } catch {
-    // Storage full or private mode — silently ignore
+    // Storage full or private mode
   }
 }
 
-/**
- * Load saved pass data from localStorage.
- * @returns {{ token, name, roll, branch, status } | null}
- */
 export function loadPass() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw);
-    // Basic shape check
     if (!d || typeof d.token !== 'string') return null;
     return d;
   } catch {
@@ -36,102 +25,112 @@ export function loadPass() {
   }
 }
 
-/** Remove the saved pass (used after reset). */
 export function clearPass() {
-  try { localStorage.removeItem(LS_KEY); } catch {}
+  try {
+    localStorage.removeItem(LS_KEY);
+  } catch {}
 }
 
-// ── QR renderer ──────────────────────────────────────────────
+/** True when (row, col) falls inside one of the three 7×7 finder pattern eyes. */
+function isInFinderEye(row, col, count) {
+  const topLeft = row < 7 && col < 7;
+  const topRight = row < 7 && col >= count - 7;
+  const bottomLeft = row >= count - 7 && col < 7;
+  return topLeft || topRight || bottomLeft;
+}
+
+/** Draw one 7×7 rounded finder eye at module origin (startRow, startCol). */
+function drawFinderEye(ctx, startRow, startCol, quietZone, cell, darkColor) {
+  const x = (quietZone + startCol) * cell;
+  const y = (quietZone + startRow) * cell;
+
+  // Outer 7×7 dark rounded square
+  ctx.fillStyle = darkColor;
+  fillRoundRect(ctx, x, y, 7 * cell, 7 * cell, cell * 1.4);
+
+  // Middle 5×5 white cutout
+  ctx.fillStyle = '#ffffff';
+  fillRoundRect(ctx, x + cell, y + cell, 5 * cell, 5 * cell, cell * 0.95);
+
+  // Inner 3×3 dark rounded pupil
+  ctx.fillStyle = darkColor;
+  fillRoundRect(ctx, x + 2 * cell, y + 2 * cell, 3 * cell, 3 * cell, cell * 0.7);
+}
 
 /**
- * Render a styled QR code onto a <canvas> element.
- *
- * Style (SPEC):
- *   - Content: "GOONJ:" + token
- *   - Error correction: H
- *   - Dark color: #1b2a4a (navy)
- *   - Background: white
- *   - Quiet zone: 4 modules
- *   - Goonj logo-64.png composited in the center
- *
- * The `qrcode` npm package generates a plain canvas; we then draw
- * rounded modules and overlay the logo ourselves using the Canvas 2D API.
- *
- * @param {HTMLCanvasElement} canvas
- * @param {string} token  — raw pass_token (without the "GOONJ:" prefix)
- * @returns {Promise<void>}
+ * Render a styled QR code onto a <canvas> element:
+ *   - Content: "GOONJ:" + token (R3)
+ *   - Error correction: H (30% recovery budget)
+ *   - Rounded finder corner eyes + rounded navy data dots on white
+ *   - 4-module quiet zone
+ *   - Centered Goonj logo (18% width) with white halo
  */
 export async function renderQR(canvas, token) {
   const QRCode = (await import('qrcode')).default;
 
-  const content = 'GOONJ:' + token;
-  const SIZE    = 300;   // canvas pixels
-  const DARK    = '#1b2a4a';
+  const content = `GOONJ:${token}`;
+  const SIZE = 300;
+  const DARK = '#1b2a4a';
 
-  // 1. Generate QR matrix via qrcode's create() method
   const qr = QRCode.create(content, { errorCorrectionLevel: 'H' });
-  const modules  = qr.modules;
-  const count    = modules.size;        // number of modules per side
+  const modules = qr.modules;
+  const count = modules.size;
   const quietZone = 4;
   const totalMod = count + quietZone * 2;
-  const cell     = SIZE / totalMod;
-  const r        = cell * 0.45;         // rounded corner radius ≈ 45 % of cell
+  const cell = SIZE / totalMod;
+  const dotRadius = cell * 0.42;
 
-  canvas.width  = SIZE;
+  canvas.width = SIZE;
   canvas.height = SIZE;
 
   const ctx = canvas.getContext('2d');
 
-  // 2. White background
+  // 1. High-contrast white background
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  // 3. Draw rounded dark modules
+  // 2. Three rounded corner finder eyes
+  drawFinderEye(ctx, 0, 0, quietZone, cell, DARK);
+  drawFinderEye(ctx, 0, count - 7, quietZone, cell, DARK);
+  drawFinderEye(ctx, count - 7, 0, quietZone, cell, DARK);
+
+  // 3. Rounded data modules
   ctx.fillStyle = DARK;
-
-  for (let row = 0; row < count; row++) {
-    for (let col = 0; col < count; col++) {
+  for (let row = 0; row < count; row += 1) {
+    for (let col = 0; col < count; col += 1) {
+      if (isInFinderEye(row, col, count)) continue;
       if (!modules.get(row, col)) continue;
-
       const x = (quietZone + col) * cell;
       const y = (quietZone + row) * cell;
-
-      // Rounded rectangle
-      roundRect(ctx, x, y, cell, cell, r);
+      fillRoundRect(ctx, x, y, cell, cell, dotRadius);
     }
   }
 
-  // 4. Overlay logo in center
+  // 4. Centered logo (~18% of canvas width, safe within Level H recovery)
   try {
     const img = await loadImage('/icons/logo-64.png');
-    // Logo area: ~20 % of QR size, centered, with a white padding halo
-    const logoSize = Math.round(SIZE * 0.20);
-    const haloPad  = 4;
+    const logoSize = Math.round(SIZE * 0.18);
+    const haloPad = 4;
     const haloSize = logoSize + haloPad * 2;
     const cx = (SIZE - haloSize) / 2;
     const cy = (SIZE - haloSize) / 2;
 
-    // White halo behind logo so QR dots don't bleed into it
     ctx.fillStyle = '#ffffff';
-    roundRect(ctx, cx, cy, haloSize, haloSize, 6);
-
+    fillRoundRect(ctx, cx, cy, haloSize, haloSize, 6);
     ctx.drawImage(img, cx + haloPad, cy + haloPad, logoSize, logoSize);
   } catch {
-    // Logo failed to load — QR still works without it
+    // Logo optional if offline before icon cached; QR remains valid
   }
 }
 
-// ── Helpers ───────────────────────────────────────────────────
-
-function roundRect(ctx, x, y, w, h, r) {
-  if (w < 2 * r) r = w / 2;
-  if (h < 2 * r) r = h / 2;
+function fillRoundRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y,     x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x,     y + h, r);
-  ctx.arcTo(x,     y + h, x,     y,     r);
-  ctx.arcTo(x,     y,     x + w, y,     r);
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
   ctx.fill();
 }
@@ -139,8 +138,8 @@ function roundRect(ctx, x, y, w, h, r) {
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload  = () => resolve(img);
+    img.onload = () => resolve(img);
     img.onerror = reject;
-    img.src     = src;
+    img.src = src;
   });
 }

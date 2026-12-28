@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import { listAdmins, addAdmin, setAdminActive, changePassword } from '../lib/api.js';
+import ErrorBanner from '../components/ErrorBanner.jsx';
+import {
+  addAdmin,
+  changePassword,
+  changeSuperPassword,
+  listAdmins,
+  setAdminActive,
+} from '../lib/api.js';
 import { useAdmin } from './AdminApp.jsx';
 
 function fmt(ts) {
@@ -9,40 +16,46 @@ function fmt(ts) {
 
 export default function AdminAccess() {
   const me = useAdmin();
-  const [admins,  setAdmins]  = useState([]);
+  const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState(null);
-  const [banner,  setBanner]  = useState(null);
+  const [error, setError] = useState(null);
+  const [banner, setBanner] = useState(null);
 
-  // Add form
-  const [addId,    setAddId]    = useState('');
-  const [addName,  setAddName]  = useState('');
-  const [addSuper, setAddSuper] = useState(false);
-  const [adding,   setAdding]   = useState(false);
+  // Add regular admin form (Super Admins are created only via provision-admins.js)
+  const [addId, setAddId] = useState('');
+  const [addName, setAddName] = useState('');
+  const [adding, setAdding] = useState(false);
 
-  // Password form
-  const [newPw,    setNewPw]    = useState('');
-  const [changingPw, setChangingPw] = useState(false);
+  // Separate role password forms
+  const [newAdminPw, setNewAdminPw] = useState('');
+  const [changingAdminPw, setChangingAdminPw] = useState(false);
+
+  const [newSuperPw, setNewSuperPw] = useState('');
+  const [changingSuperPw, setChangingSuperPw] = useState(false);
 
   async function load() {
     setLoading(true);
+    setError(null);
     const res = await listAdmins();
-    if (res.ok) setAdmins(res.admins);
-    else setError(res.message);
     setLoading(false);
+    if (res.ok) setAdmins(res.admins);
+    else setError(res);
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
   async function handleAdd(e) {
     e.preventDefault();
     if (!addId.trim() || !addName.trim()) return;
     setAdding(true);
-    const res = await addAdmin({ id: addId.trim(), name: addName.trim(), is_super: addSuper });
+    const res = await addAdmin({ id: addId.trim(), name: addName.trim() });
     setAdding(false);
     if (res.ok) {
-      setBanner({ type: 'success', msg: `Admin "${addId}" added.` });
-      setAddId(''); setAddName(''); setAddSuper(false);
+      setBanner({ type: 'success', msg: `Regular Admin "${addId.trim()}" added.` });
+      setAddId('');
+      setAddName('');
       load();
     } else {
       setBanner({ type: 'error', msg: res.message });
@@ -53,26 +66,65 @@ export default function AdminAccess() {
     if (!window.confirm(`${active ? 'Deactivate' : 'Reactivate'} admin "${id}"?`)) return;
     const res = await setAdminActive(id, !active);
     if (res.ok) load();
-    else alert(res.message);
+    else setBanner({ type: 'error', msg: res.message });
   }
 
-  async function handleChangePw(e) {
+  async function handleChangeCommonPw(e) {
     e.preventDefault();
-    if (newPw.length < 8) { setBanner({ type: 'error', msg: 'Password must be at least 8 characters.' }); return; }
-    if (!window.confirm('Change the common admin password? All admins will need to use the new password.')) return;
-    setChangingPw(true);
-    const res = await changePassword(newPw);
-    setChangingPw(false);
+    if (newAdminPw.length < 12) {
+      setBanner({ type: 'error', msg: 'Common password must be at least 12 characters.' });
+      return;
+    }
+    if (
+      !window.confirm(
+        'Change the common Regular-Admin password? All regular admins will be signed out and must use the new password. Super Admin password will NOT change.',
+      )
+    ) {
+      return;
+    }
+    setChangingAdminPw(true);
+    const res = await changePassword(newAdminPw);
+    setChangingAdminPw(false);
     if (res.ok) {
-      setBanner({ type: 'success', msg: 'Password changed.' });
-      setNewPw('');
+      setBanner({
+        type: 'success',
+        msg: 'Common Regular-Admin password updated. Super Admin password unchanged.',
+      });
+      setNewAdminPw('');
+    } else {
+      setBanner({ type: 'error', msg: res.message });
+    }
+  }
+
+  async function handleChangeSuperPw(e) {
+    e.preventDefault();
+    if (newSuperPw.length < 12) {
+      setBanner({ type: 'error', msg: 'Super Admin password must be at least 12 characters.' });
+      return;
+    }
+    if (
+      !window.confirm(
+        'Change the Super Admin password? Regular-Admin common password will NOT change.',
+      )
+    ) {
+      return;
+    }
+    setChangingSuperPw(true);
+    const res = await changeSuperPassword(newSuperPw);
+    setChangingSuperPw(false);
+    if (res.ok) {
+      setBanner({
+        type: 'success',
+        msg: 'Super Admin password updated. Common Regular-Admin password unchanged.',
+      });
+      setNewSuperPw('');
     } else {
       setBanner({ type: 'error', msg: res.message });
     }
   }
 
   if (loading) return <p className="loading-text">Loading…</p>;
-  if (error)   return <div className="banner banner-error">{error}</div>;
+  if (error) return <ErrorBanner error={error} onRetry={load} />;
 
   return (
     <div className="stack">
@@ -81,36 +133,49 @@ export default function AdminAccess() {
       {banner && (
         <div className={`banner banner-${banner.type}`} role="alert">
           {banner.msg}
-          <button className="btn-link" style={{ marginLeft: 8, fontSize: '0.8rem' }} onClick={() => setBanner(null)}>✕</button>
+          <button
+            className="btn-link"
+            style={{ marginLeft: 8, fontSize: '0.8rem' }}
+            onClick={() => setBanner(null)}
+          >
+            ✕
+          </button>
         </div>
       )}
 
-      {/* Admin table */}
       <div className="admin-table-wrap">
         <table className="admin-table">
           <thead>
             <tr>
-              <th>ID</th><th>Name</th><th>Super</th>
-              <th>Active</th><th>Online now</th>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Role</th>
+              <th>Active</th>
+              <th>Online now</th>
               <th>Last login</th>
               {me.is_super && <th>Action</th>}
             </tr>
           </thead>
           <tbody>
-            {admins.map(a => (
+            {admins.map((a) => (
               <tr key={a.id}>
                 <td style={{ fontFamily: 'monospace' }}>{a.id}</td>
                 <td>{a.name}</td>
-                <td>{a.is_super ? '★' : ''}</td>
-                <td>{a.active ? '✓' : <span style={{ color: 'var(--color-error)' }}>✗</span>}</td>
+                <td>{a.is_super ? '★ Super' : 'Admin'}</td>
                 <td>
-                  <span className={`online-dot ${a.online_now ? 'on' : 'off'}`} aria-hidden="true" />
+                  {a.active ? '✓' : <span style={{ color: 'var(--color-error)' }}>✗</span>}
+                </td>
+                <td>
+                  <span
+                    className={`online-dot ${a.online_now ? 'on' : 'off'}`}
+                    aria-hidden="true"
+                  />
                   {a.online_now ? 'Yes' : 'No'}
                 </td>
                 <td style={{ fontSize: '0.8rem' }}>{fmt(a.last_login)}</td>
                 {me.is_super && (
                   <td>
-                    {a.id !== me.id && (
+                    {a.id !== me.id && !a.is_super && (
                       <button
                         className={`btn ${a.active ? 'btn-danger' : 'btn-secondary'}`}
                         style={{ padding: '4px 12px', fontSize: '0.8rem', minHeight: 36 }}
@@ -127,47 +192,110 @@ export default function AdminAccess() {
         </table>
       </div>
 
-      {/* Add admin (super only) */}
       {me.is_super && (
         <div className="card">
-          <h3 style={{ fontWeight: 700, marginBottom: 12 }}>Add Admin ID</h3>
+          <h3 style={{ fontWeight: 700, marginBottom: 6 }}>Add Regular Admin ID</h3>
+          <p className="text-muted" style={{ fontSize: '0.84rem', marginBottom: 12 }}>
+            Regular admins sign in with their own ID and the shared Regular-Admin password. Super
+            Admin accounts can only be provisioned via <code>provision-admins.js</code>.
+          </p>
           <form className="stack-sm" onSubmit={handleAdd} noValidate>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <div className="form-group" style={{ flex: 1, minWidth: 120 }}>
-                <label className="form-label" htmlFor="new-admin-id">Admin ID</label>
-                <input id="new-admin-id" type="text" className="form-input" value={addId}
-                  onChange={e => setAddId(e.target.value)} maxLength={60} autoCapitalize="none" />
+                <label className="form-label" htmlFor="new-admin-id">
+                  Admin ID
+                </label>
+                <input
+                  id="new-admin-id"
+                  type="text"
+                  className="form-input"
+                  value={addId}
+                  onChange={(e) => setAddId(e.target.value)}
+                  maxLength={60}
+                  autoCapitalize="none"
+                />
               </div>
               <div className="form-group" style={{ flex: 2, minWidth: 160 }}>
-                <label className="form-label" htmlFor="new-admin-name">Name</label>
-                <input id="new-admin-name" type="text" className="form-input" value={addName}
-                  onChange={e => setAddName(e.target.value)} maxLength={120} />
+                <label className="form-label" htmlFor="new-admin-name">
+                  Name
+                </label>
+                <input
+                  id="new-admin-name"
+                  type="text"
+                  className="form-input"
+                  value={addName}
+                  onChange={(e) => setAddName(e.target.value)}
+                  maxLength={120}
+                />
               </div>
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-              <input type="checkbox" checked={addSuper} onChange={e => setAddSuper(e.target.checked)}
-                style={{ width: 18, height: 18 }} />
-              Super Admin
-            </label>
             <button type="submit" className="btn btn-primary" disabled={adding}>
-              {adding ? 'Adding…' : 'Add admin'}
+              {adding ? 'Adding…' : 'Add regular admin'}
             </button>
           </form>
         </div>
       )}
 
-      {/* Change password (super only) */}
       {me.is_super && (
         <div className="card">
-          <h3 style={{ fontWeight: 700, marginBottom: 12 }}>Change Common Password</h3>
-          <form className="stack-sm" onSubmit={handleChangePw} noValidate>
+          <h3 style={{ fontWeight: 700, marginBottom: 6 }}>Change Common Regular-Admin Password</h3>
+          <p className="text-muted" style={{ fontSize: '0.84rem', marginBottom: 12 }}>
+            Shared by all committee gate scanners. Does not change the Super Admin password.
+          </p>
+          <form className="stack-sm" onSubmit={handleChangeCommonPw} noValidate>
             <div className="form-group">
-              <label className="form-label" htmlFor="new-pw">New password (min 8 chars)</label>
-              <input id="new-pw" type="password" className="form-input" value={newPw}
-                onChange={e => setNewPw(e.target.value)} maxLength={200} autoComplete="new-password" />
+              <label className="form-label" htmlFor="new-admin-pw">
+                New common password (min 12 chars)
+              </label>
+              <input
+                id="new-admin-pw"
+                type="password"
+                className="form-input"
+                value={newAdminPw}
+                onChange={(e) => setNewAdminPw(e.target.value)}
+                maxLength={200}
+                autoComplete="new-password"
+              />
             </div>
-            <button type="submit" className="btn btn-primary" disabled={changingPw || newPw.length < 8}>
-              {changingPw ? 'Changing…' : 'Change password'}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={changingAdminPw || newAdminPw.length < 12}
+            >
+              {changingAdminPw ? 'Changing…' : 'Change common password'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {me.is_super && (
+        <div className="card">
+          <h3 style={{ fontWeight: 700, marginBottom: 6 }}>Change Super Admin Password</h3>
+          <p className="text-muted" style={{ fontSize: '0.84rem', marginBottom: 12 }}>
+            Used exclusively by Super Admin accounts. Does not change the common Regular-Admin
+            password.
+          </p>
+          <form className="stack-sm" onSubmit={handleChangeSuperPw} noValidate>
+            <div className="form-group">
+              <label className="form-label" htmlFor="new-super-pw">
+                New Super Admin password (min 12 chars)
+              </label>
+              <input
+                id="new-super-pw"
+                type="password"
+                className="form-input"
+                value={newSuperPw}
+                onChange={(e) => setNewSuperPw(e.target.value)}
+                maxLength={200}
+                autoComplete="new-password"
+              />
+            </div>
+            <button
+              type="submit"
+              className="btn btn-secondary"
+              disabled={changingSuperPw || newSuperPw.length < 12}
+            >
+              {changingSuperPw ? 'Changing…' : 'Change Super Admin password'}
             </button>
           </form>
         </div>

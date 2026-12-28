@@ -1,29 +1,26 @@
 /**
- * src/content/landing.js
+ * frontend/src/content/landing.js
  *
- * ALL editable content for the landing page lives here.
- * Next year's team only edits this file — no code changes needed.
- *
- * Theme: Goonj 2025 — Around the World
- * Countries: Mexico · Brazil · Africa · USA · Nepal · India
+ * ALL static copy for the public landing page lives here.
+ * Active event name, date, venue, and branches on the registration form come
+ * dynamically from the database (/api/public/config).
  */
 
 export const landing = {
-  eventName: 'Goonj 2025',
+  eyebrow: 'College Cultural Fest',
+  eventName: 'Goonj',
   tagline: 'Around the World',
   subTagline: 'One night. Six countries. Infinite memories.',
 
-  // Six-country theme strip shown on the landing hero
   countries: [
-    { name: 'Mexico',  flag: '🇲🇽', color: '#6b8e23' },
-    { name: 'Brazil',  flag: '🇧🇷', color: '#1f7a33' },
-    { name: 'Africa',  flag: '🌍', color: '#b0641a' },
-    { name: 'USA',     flag: '🇺🇸', color: '#1c4e8a' },
-    { name: 'Nepal',   flag: '🇳🇵', color: '#a3231f' },
-    { name: 'India',   flag: '🇮🇳', color: '#c2820b' },
+    { name: 'Mexico', flag: '🇲🇽', color: '#6b8e23' },
+    { name: 'Brazil', flag: '🇧🇷', color: '#1f7a33' },
+    { name: 'Africa', flag: '🌍', color: '#b0641a' },
+    { name: 'USA', flag: '🇺🇸', color: '#1c4e8a' },
+    { name: 'Nepal', flag: '🇳🇵', color: '#a3231f' },
+    { name: 'India', flag: '🇮🇳', color: '#c2820b' },
   ],
 
-  // Upcoming event timeline — edit times and labels freely
   timeline: [
     { time: '10:00 AM', label: 'Gates open' },
     { time: '10:30 AM', label: 'Welcome address & inauguration' },
@@ -38,22 +35,16 @@ export const landing = {
     { time: '08:00 PM', label: 'Prize distribution & vote of thanks' },
   ],
 
-  // Venue details
   venue: {
-    name:    'College Auditorium & Ground',
+    name: 'College Auditorium & Ground',
     address: 'Main Campus, Near Main Gate',
-    city:    'Mumbai',
-    note:    'Entry by QR pass only. Gates close at 10:30 AM.',
+    city: 'Mumbai',
+    note: 'Entry by QR pass only. Gates close at 10:30 AM.',
   },
 
   /**
-   * Previous event photo filenames.
-   * Drop image files into /public/photos/ and list their names here.
-   * Leave the array empty if you have no photos yet — the UI will show
-   * a "Photos coming soon" placeholder.
-   *
-   * Example:
-   *   photos: ['opening.jpg', 'dance.jpg', 'crowd.jpg']
+   * Drop image files into frontend/public/photos/ and list their filenames here.
+   * Leave empty to show the "Photos coming soon" placeholder.
    */
   photos: [],
 };

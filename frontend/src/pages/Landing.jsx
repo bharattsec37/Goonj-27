@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { landing } from '../content/landing.js';
 import { isStandalone } from '../App.jsx';
 
@@ -62,7 +62,7 @@ export default function Landing() {
       <div className="hero">
         <div className="container">
           <div style={{ marginBottom: 8, fontSize: '0.8rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.7 }}>
-            Your College Cultural Fest
+            {landing.eyebrow}
           </div>
           <h1 className="hero-title">{landing.eventName}</h1>
           <p className="hero-tagline">{landing.tagline}</p>
@@ -212,7 +212,9 @@ export default function Landing() {
             Grab your pass →
           </button>
           <p className="continue-link">
-            <a href="/home">Continue in browser without installing</a>
+            <Link to="/home">Continue in browser without installing</Link>
+            {' · '}
+            <Link to="/admin">Committee login</Link>
           </p>
         </div>
       </div>

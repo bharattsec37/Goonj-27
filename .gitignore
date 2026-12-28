@@ -8,6 +8,7 @@ frontend/dist
 backend/.env
 backend/.env.*
 !backend/.env.example
+backend/config/admin-credentials.json
 backend/config/admin-credentials.local.json
 backend/config/*.local.json
 playwright-report

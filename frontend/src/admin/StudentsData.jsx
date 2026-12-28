@@ -109,7 +109,7 @@ function StudentsTable({ type }) {
                     {type === 'attended' && (
                       <>
                         <td style={{ fontSize: '0.8rem' }}>{fmt(r.attended_at)}</td>
-                        <td style={{ fontSize: '0.8rem' }}>{r.attended_by ?? '—'}</td>
+                        <td style={{ fontSize: '0.8rem' }}>{r.attended_by_name ?? r.attended_by ?? '—'}</td>
                       </>
                     )}
                   </tr>

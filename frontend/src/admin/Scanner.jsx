@@ -57,6 +57,7 @@ function StudentCard({ student, onApprove, onReset, approving }) {
   const isWaiting   = student.status === 'waiting';
   const isAttended  = !!student.attended_at;
   const isInvalid   = student.code === 'INVALID_QR' || student.code === 'NOT_FOUND';
+  const enteredBy   = student.attended_by_name || student.attended_by;
 
   return (
     <div style={{ maxWidth: 400, margin: '0 auto' }}>
@@ -64,7 +65,7 @@ function StudentCard({ student, onApprove, onReset, approving }) {
       {isAttended && (
         <div className="banner banner-error" role="alert" style={{ marginBottom: 12 }}>
           <strong>⛔ ALREADY ENTERED</strong><br />
-          {fmt(student.attended_at)}{student.attended_by ? ` · entered by ${student.attended_by}` : ''}
+          {fmt(student.attended_at)}{enteredBy ? ` · entered by ${enteredBy}` : ''}
         </div>
       )}
       {/* ── Not confirmed ── */}
@@ -154,6 +155,7 @@ export default function Scanner() {
   const videoRef      = useRef(null);
   const scannerRef    = useRef(null);
   const lastScanRef   = useRef(0);   // timestamp of last accepted scan
+  const processingRef = useRef(false);
   const DEBOUNCE_MS   = 1500;
 
   const [eventId,    setEventId]    = useState(null);
@@ -176,27 +178,27 @@ export default function Scanner() {
     getEventId().then(id => setEventId(id));
   }, []);
 
-  // ── QR scan handler ──────────────────────────────────────
+  // ── QR scan handler (stable ref so camera never restarts on processing toggle — N12) ──
   const handleScanResult = useCallback(async (raw) => {
     const now = Date.now();
     if (now - lastScanRef.current < DEBOUNCE_MS) return;
-    if (processing) return;
+    if (processingRef.current) return;
     lastScanRef.current = now;
+    processingRef.current = true;
     setProcessing(true);
 
-    // Pause scanner during lookup
     scannerRef.current?.pause();
     setScanning(false);
 
     const res = await scanLookup(raw);
     if (!res.ok) {
-      // Invalid QR — show error card then auto-reset
       setStudent({ ...res, code: res.code });
     } else {
       setStudent(res);
     }
+    processingRef.current = false;
     setProcessing(false);
-  }, [processing]);
+  }, []);
 
   // ── Mount / unmount camera ───────────────────────────────
   useEffect(() => {
@@ -266,6 +268,7 @@ export default function Scanner() {
   function handleReset() {
     setStudent(null);
     setSuccess(null);
+    processingRef.current = false;
     setProcessing(false);
     setScanning(true);
   }

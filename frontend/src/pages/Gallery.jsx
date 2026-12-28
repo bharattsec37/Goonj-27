@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import ErrorBanner from '../components/ErrorBanner.jsx';
 import { getGallery } from '../lib/api.js';
 
 export default function Gallery() {
@@ -6,12 +7,17 @@ export default function Gallery() {
   const [error,    setError]    = useState(null);
   const [lightbox, setLightbox] = useState(null); // full_path of opened photo
 
-  useEffect(() => {
+  const loadGallery = useCallback(() => {
+    setError(null);
     getGallery().then(res => {
       if (res.ok) setItems(res.items);
-      else setError(res.message || 'Could not load gallery.');
+      else setError(res);
     });
   }, []);
+
+  useEffect(() => {
+    loadGallery();
+  }, [loadGallery]);
 
   const photos = items ? items.filter(i => i.kind === 'photo') : [];
   const links  = items ? items.filter(i => i.kind === 'link')  : [];
@@ -19,10 +25,7 @@ export default function Gallery() {
   if (error) {
     return (
       <div className="p-6">
-        <div className="banner banner-error" role="alert">{error}</div>
-        <button className="btn btn-secondary mt-4" onClick={() => window.location.reload()}>
-          Retry
-        </button>
+        <ErrorBanner error={error} onRetry={loadGallery} />
       </div>
     );
   }

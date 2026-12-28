@@ -36,7 +36,10 @@
  * ─────────────────────────────────────────────────────
  */
 
-const BASE_URL   = process.env.BASE_URL  || 'http://localhost:3000';
+import { assertDestructiveAllowed } from './lib/destructiveGuard.js';
+
+const BASE_URL   = process.env.BASE_URL  || 'http://localhost:4000';
+assertDestructiveAllowed({ targetUrl: BASE_URL });
 const EVENT_ID   = Number(process.env.EVENT_ID || 1);
 const PASS_LIMIT = 500;
 const TOTAL      = 600;

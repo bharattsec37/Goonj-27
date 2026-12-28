@@ -22,11 +22,15 @@
  *   DRY_RUN=1 node scripts/load-test.js
  */
 
-'use strict';
+import { assertDestructiveAllowed } from './lib/destructiveGuard.js';
 
-const BASE_URL = process.env.BASE_URL  || 'http://localhost:3000';
+const BASE_URL = process.env.BASE_URL  || 'http://localhost:4000';
 const EVENT_ID = Number(process.env.EVENT_ID || 1);
 const DRY_RUN  = process.env.DRY_RUN === '1';
+
+if (!DRY_RUN) {
+  assertDestructiveAllowed({ targetUrl: BASE_URL });
+}
 const USERS    = 600;
 
 function colorize(msg, code) {

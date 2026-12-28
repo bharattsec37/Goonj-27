@@ -1,13 +1,28 @@
 /**
- * src/lib/api.js
- * Thin fetch wrappers for every public /api endpoint.
- * Always returns { ok: boolean, ...data } — never throws.
- * Admin calls are in a separate section and always send credentials.
+ * frontend/src/lib/api.js
+ * Thin fetch wrappers for every /api endpoint.
+ * Never throws; returns { ok: true, ...data } or
+ * { ok: false, kind: 'offline' | 'server' | 'business', code, message, requestId?, retryable }.
  */
 
-const BASE = '';  // same origin; Vercel proxies /api/* to serverless functions
+const BASE = ''; // same origin (Vite dev proxy in development, Vercel rewrite in production)
+
+function isBrowserOffline() {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
 
 async function req(method, path, body) {
+  if (isBrowserOffline()) {
+    return {
+      ok: false,
+      kind: 'offline',
+      code: 'OFFLINE',
+      message: 'You are offline. Reconnect to the internet and try again.',
+      retryable: true,
+    };
+  }
+
+  let res;
   try {
     const opts = {
       method,
@@ -15,169 +30,198 @@ async function req(method, path, body) {
       credentials: 'same-origin',
     };
     if (body !== undefined) opts.body = JSON.stringify(body);
-
-    const res = await fetch(BASE + path, opts);
-    let json = null;
-    try { json = await res.json(); } catch { json = null; }
-
-    if (!json || typeof json.ok !== 'boolean') {
-      return {
-        ok: false,
-        code: !res.ok ? 'HTTP_' + res.status : 'INVALID_RESPONSE',
-        message: json?.message || 'Server error. Please try again.',
-      };
-    }
-    return json;
+    res = await fetch(BASE + path, opts);
   } catch {
-    return { ok: false, code: 'NETWORK_ERROR', message: 'No network. Check your connection and try again.' };
+    const offlineNow = isBrowserOffline();
+    return {
+      ok: false,
+      kind: offlineNow ? 'offline' : 'server',
+      code: offlineNow ? 'OFFLINE' : 'UNREACHABLE',
+      message: offlineNow
+        ? 'You are offline. Reconnect to the internet and try again.'
+        : 'Could not reach the server. Please wait a moment and retry.',
+      retryable: true,
+    };
   }
+
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
+
+  if (!json || typeof json.ok !== 'boolean') {
+    return {
+      ok: false,
+      kind: 'server',
+      code: `HTTP_${res.status}`,
+      message: 'The server returned an unexpected response. Please try again.',
+      requestId: res.headers.get('x-request-id') || undefined,
+      retryable: true,
+    };
+  }
+
+  if (!json.ok) {
+    const isServer = res.status >= 500;
+    return {
+      ...json,
+      kind: isServer ? 'server' : 'business',
+      retryable: isServer,
+    };
+  }
+
+  return json;
 }
 
 // ── Public endpoints ─────────────────────────────────────────
 
-/** GET /api/public/config — active event + branches */
-export async function getConfig() {
+export function getConfig() {
   return req('GET', '/api/public/config');
 }
 
-/**
- * POST /api/register
- * @param {{ event_id, name, branch, roll_no }} data
- */
-export async function register(data) {
+export function register(data) {
   return req('POST', '/api/register', data);
 }
 
-/**
- * POST /api/recover
- * @param {{ roll_no, name, event_id }} data
- */
-export async function recover(data) {
+export function recover(data) {
   return req('POST', '/api/recover', data);
 }
 
-/**
- * POST /api/status — poll pass status
- * @param {string} token
- */
-export async function pollStatus(token) {
+export function pollStatus(token) {
   return req('POST', '/api/status', { token });
 }
 
-/** GET /api/gallery */
-export async function getGallery() {
+export function getGallery() {
   return req('GET', '/api/gallery');
 }
 
-// ── Admin endpoints (cookie sent automatically via credentials) ───
+// ── Admin endpoints ──────────────────────────────────────────
 
-export async function adminLogin(id, password) {
+export function adminLogin(id, password) {
   return req('POST', '/api/admin/login', { id, password });
 }
-export async function adminLogout() {
+export function adminLogout() {
   return req('POST', '/api/admin/logout');
 }
-export async function adminMe() {
+export function adminMe() {
   return req('GET', '/api/admin/me');
 }
-export async function adminDashboard() {
+export function adminDashboard() {
   return req('GET', '/api/admin/dashboard');
 }
 
 // Admins (A1)
-export async function listAdmins() {
+export function listAdmins() {
   return req('GET', '/api/admin/admins');
 }
-export async function addAdmin(data) {
-  return req('POST', '/api/admin/admins', data);
+export function addAdmin({ id, name }) {
+  return req('POST', '/api/admin/admins', { id, name });
 }
-export async function setAdminActive(id, active) {
+export function setAdminActive(id, active) {
   return req('PATCH', '/api/admin/admins', { id, active });
 }
-export async function changePassword(new_password) {
+export function changePassword(new_password) {
   return req('POST', '/api/admin/admins', { new_password });
+}
+export function changeSuperPassword(new_super_password) {
+  return req('POST', '/api/admin/admins', { new_super_password });
 }
 
 // Students (A2)
-export async function listStudents(params = {}) {
+export function listStudents(params = {}) {
   const qs = new URLSearchParams(params).toString();
   return req('GET', `/api/admin/students?${qs}`);
 }
-export async function exportStudents(type, format) {
-  // Returns a redirect URL for file download — handled directly in UI
-  return `/api/admin/export?type=${type}&format=${format}`;
+export function exportStudents(type, format) {
+  return `/api/admin/export?type=${encodeURIComponent(type)}&format=${encodeURIComponent(format)}`;
 }
 
 // QR data (A3)
-export async function listWaiting(params = {}) {
+export function listWaiting(params = {}) {
   const qs = new URLSearchParams(params).toString();
   return req('GET', `/api/admin/qr?${qs}`);
 }
-export async function approveOne(reg_id) {
+export function approveOne(reg_id) {
   return req('POST', '/api/admin/qr', { reg_id });
 }
-export async function approveMany(reg_ids) {
+export function approveMany(reg_ids) {
   return req('POST', '/api/admin/qr', { reg_ids });
 }
-export async function setPassLimit(event_id, pass_limit) {
+export function setPassLimit(event_id, pass_limit) {
   return req('PATCH', '/api/admin/qr', { event_id, pass_limit });
 }
-export async function resetPass(roll_no, event_id) {
+export function resetPass(roll_no, event_id) {
   return req('DELETE', '/api/admin/qr', { roll_no, event_id });
 }
 
 // Roll master (A3)
-export async function listRollMaster(params = {}) {
+export function listRollMaster(params = {}) {
   const qs = new URLSearchParams(params).toString();
   return req('GET', `/api/admin/roll-master?${qs}`);
 }
-export async function addRollOne(data) {
+export function addRollOne(data) {
   return req('POST', '/api/admin/roll-master', data);
 }
-export async function addRollBulk(rows, event_id) {
+export function addRollBulk(rows, event_id) {
   return req('POST', '/api/admin/roll-master', { rows, event_id });
 }
-export async function deleteRollOne(roll_no, event_id) {
+export function deleteRollOne(roll_no, event_id) {
   return req('DELETE', '/api/admin/roll-master', { roll_no, event_id });
 }
-export async function deleteRollAll(event_id) {
+export function deleteRollAll(event_id) {
   return req('DELETE', '/api/admin/roll-master', { all: true, event_id, confirm: 'DELETE ALL' });
 }
 
 // Gallery (A4)
-export async function listGalleryAdmin() {
+export function listGalleryAdmin() {
   return req('GET', '/api/admin/gallery');
 }
-export async function addGalleryLink(data) {
+export function addGalleryLink(data) {
   return req('POST', '/api/admin/gallery', { kind: 'link', ...data });
 }
-export async function requestPhotoUpload(data) {
+export function requestPhotoUpload(data) {
   return req('POST', '/api/admin/gallery', { kind: 'photo', ...data });
 }
-export async function deleteGalleryItem(id) {
+export function deleteGalleryItem(id) {
   return req('DELETE', '/api/admin/gallery', { id });
 }
 
 // Logs (A6)
-export async function listLogs(params = {}) {
+export function listLogs(params = {}) {
   const qs = new URLSearchParams(params).toString();
   return req('GET', `/api/admin/logs?${qs}`);
 }
 
-// Event (A7)
-export async function getActiveEvent() {
+// Event (A7 + edit details)
+export function getActiveEvent() {
   return req('GET', '/api/admin/event');
 }
-export async function toggleRegistration(event_id, registration_open) {
+export function toggleRegistration(event_id, registration_open) {
   return req('PATCH', '/api/admin/event', { event_id, registration_open });
 }
-export async function startNewEvent(data) {
+export function updateEventDetails(event_id, details) {
+  return req('PATCH', '/api/admin/event', { event_id, ...details });
+}
+export function startNewEvent(data) {
   return req('POST', '/api/admin/event', data);
 }
 
+// Branches manager
+export function listBranchesAdmin() {
+  return req('GET', '/api/admin/branches');
+}
+export function addBranch(name) {
+  return req('POST', '/api/admin/branches', { name });
+}
+export function updateBranch(id, patch) {
+  return req('PATCH', '/api/admin/branches', { id, ...patch });
+}
+export function reorderBranches(order) {
+  return req('PATCH', '/api/admin/branches', { order });
+}
+
 // Backup
-export async function downloadBackup(event_id) {
-  return event_id
-    ? `/api/admin/backup?event_id=${event_id}`
-    : '/api/admin/backup';
+export function downloadBackup(event_id) {
+  return event_id ? `/api/admin/backup?event_id=${encodeURIComponent(event_id)}` : '/api/admin/backup';
 }

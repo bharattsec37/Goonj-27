@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { landing } from '../content/landing.js';
 import { loadPass, savePass, renderQR } from '../lib/pass.js';
 import { pollStatus } from '../lib/api.js';
 
@@ -94,7 +95,9 @@ export default function PassScreen() {
         {/* ── Confirmed: show QR card ── */}
         {pass.status === 'confirmed' && (
           <div className="pass-card">
-            <div className="pass-event-name">Goonj 2025 · Around the World</div>
+            <div className="pass-event-name">
+              {pass.eventName || `${landing.eventName} · ${landing.tagline}`}
+            </div>
 
             <div className="pass-name">{pass.name}</div>
             <div className="pass-meta">{pass.branch}</div>
@@ -125,7 +128,9 @@ export default function PassScreen() {
         {/* ── Waiting: show status card ── */}
         {pass.status === 'waiting' && (
           <div className="pass-card" style={{ maxWidth: 360, marginTop: 24 }}>
-            <div className="pass-event-name">Goonj 2025 · Around the World</div>
+            <div className="pass-event-name">
+              {pass.eventName || `${landing.eventName} · ${landing.tagline}`}
+            </div>
             <div className="pass-name">{pass.name}</div>
             <div className="pass-meta">{pass.branch} · {pass.roll}</div>
 

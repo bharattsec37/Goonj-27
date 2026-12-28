@@ -17,7 +17,10 @@
  *   node scripts/admin-auth-test.mjs
  */
 
-const BASE      = process.env.BASE_URL   || 'http://localhost:3000';
+import { assertDestructiveAllowed } from './lib/destructiveGuard.js';
+
+const BASE      = process.env.BASE_URL   || 'http://localhost:4000';
+assertDestructiveAllowed({ targetUrl: BASE });
 const SUPER_ID  = process.env.SUPER_ID   || 'SUPER01';
 const ADMIN_PW  = process.env.ADMIN_PW   || '';
 const TEST_ID   = 'TEST_REGULAR_' + Date.now();
