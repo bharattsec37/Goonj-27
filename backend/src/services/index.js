@@ -1,6 +1,7 @@
 import { createAuthService } from './authService.js';
 import { createBranchRollService } from './branchRollService.js';
 import { createEventService } from './eventService.js';
+import { createFrameService } from './frameService.js';
 import { createGalleryService } from './galleryService.js';
 import { createPublicService } from './publicService.js';
 import { createQrService } from './qrService.js';
@@ -16,6 +17,7 @@ export function createServices({ repositories, env }) {
     qr: createQrService({ repositories }),
     event: createEventService({ repositories }),
     gallery: createGalleryService({ repositories }),
+    frames: createFrameService({ repositories }),
     scan: createScanService({ repositories }),
     logs: {
       async list({ page, limit, q }) {

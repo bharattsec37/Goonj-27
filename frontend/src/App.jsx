@@ -8,8 +8,9 @@ import Home       from './pages/Home.jsx';
 import PassScreen from './pages/PassScreen.jsx';
 import Recover    from './pages/Recover.jsx';
 
-// Admin chunk — lazy loaded so it stays a separate bundle (SPEC non-neg 4)
-const AdminApp = lazy(() => import('./admin/AdminApp.jsx'));
+// Lazy-loaded chunks kept outside the student precache shell (SPEC non-neg #4 & Rule #6)
+const AdminApp   = lazy(() => import('./admin/AdminApp.jsx'));
+const PhotoBooth = lazy(() => import('./pages/PhotoBooth.jsx'));
 
 /** True when the app is running in PWA standalone mode. */
 export function isStandalone() {
@@ -34,6 +35,14 @@ export default function App() {
         <Route path="/landing"  element={<Landing />} />
         <Route path="/home"     element={<Home />} />
         <Route path="/pass"     element={<PassScreen />} />
+        <Route
+          path="/booth"
+          element={
+            <Suspense fallback={<div className="loading-text">Loading Photo Booth…</div>}>
+              <PhotoBooth />
+            </Suspense>
+          }
+        />
         <Route path="/recover"  element={<Recover />} />
         <Route
           path="/admin/*"

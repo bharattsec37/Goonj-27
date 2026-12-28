@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import { AppError } from '../lib/errors.js';
-import { recoverBody, registerBody, statusBody } from '../lib/schemas.js';
+import {
+  frameAssetQuery,
+  frameIdParam,
+  recoverBody,
+  registerBody,
+  statusBody,
+} from '../lib/schemas.js';
 import { noStore } from '../middleware/http.js';
 import { validate } from '../middleware/validate.js';
 
@@ -57,6 +63,28 @@ export function createPublicRoutes(services) {
       const result = await services.public.listGallery();
       res.setHeader('Cache-Control', 'public, s-maxage=120, stale-while-revalidate=300');
       res.status(200).json(result);
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/frames')
+    .get(async (req, res) => {
+      const result = await services.frames.listPublic();
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+      res.status(200).json(result);
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/frames/asset/:id')
+    .get(validate({ params: frameIdParam, query: frameAssetQuery }), async (req, res) => {
+      const asset = await services.frames.getAsset(
+        req.valid.params.id,
+        req.valid.query.kind,
+      );
+      res.setHeader('Content-Type', asset.contentType);
+      res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+      res.status(200).send(asset.buffer);
     })
     .all(methodNotAllowed);
 

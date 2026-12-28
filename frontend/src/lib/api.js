@@ -96,6 +96,10 @@ export function getGallery() {
   return req('GET', '/api/gallery');
 }
 
+export function getFrames() {
+  return req('GET', '/api/frames');
+}
+
 // ── Admin endpoints ──────────────────────────────────────────
 
 export function adminLogin(id, password) {
@@ -246,6 +250,26 @@ export function clearBranchStudents(branchId, event_id) {
     confirm: 'DELETE BRANCH DATA',
     ...(event_id ? { event_id } : {}),
   });
+}
+
+// Photo Booth frames (F4 — Super Admin)
+export function listFramesAdmin() {
+  return req('GET', '/api/admin/frames');
+}
+export function createPhotoFrame(data) {
+  return req('POST', '/api/admin/frames', data);
+}
+export function replacePhotoFrame(id, data) {
+  return req('PUT', `/api/admin/frames/${encodeURIComponent(id)}`, data);
+}
+export function updatePhotoFrame(id, patch) {
+  return req('PATCH', '/api/admin/frames', { id, ...patch });
+}
+export function reorderPhotoFrames(order) {
+  return req('PATCH', '/api/admin/frames', { order });
+}
+export function deletePhotoFrame(id) {
+  return req('DELETE', '/api/admin/frames', { id, confirm: 'DELETE FRAME' });
 }
 
 // Backup

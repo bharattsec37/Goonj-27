@@ -8,6 +8,7 @@ import Dashboard from './Dashboard.jsx';
 import Guide from './Guide.jsx';
 import Login from './Login.jsx';
 import Logs from './Logs.jsx';
+import PhotoFrames from './PhotoFrames.jsx';
 import QrData from './QrData.jsx';
 import Scanner from './Scanner.jsx';
 import StudentsData from './StudentsData.jsx';
@@ -24,6 +25,7 @@ const PAGES = [
   { id: 'students', label: 'Students data', icon: '📋' },
   { id: 'qr', label: 'QR data', icon: '🔑' },
   { id: 'branches', label: 'Branches', icon: '🌿' },
+  { id: 'frames', label: 'Photo frames', icon: '🎞', superOnly: true },
   { id: 'gallery', label: 'Add', icon: '🖼' },
   { id: 'logs', label: 'Logs', icon: '📜' },
   { id: 'guide', label: 'Guide', icon: '📖' },
@@ -64,6 +66,8 @@ export default function AdminApp() {
         return <QrData />;
       case 'branches':
         return <Branches />;
+      case 'frames':
+        return <PhotoFrames />;
       case 'gallery':
         return <AddGallery />;
       case 'logs':
@@ -74,6 +78,8 @@ export default function AdminApp() {
         return <Dashboard onNavigate={setPage} />;
     }
   }
+
+  const visiblePages = PAGES.filter((p) => !p.superOnly || admin.is_super);
 
   return (
     <AdminCtx.Provider value={admin}>
@@ -130,7 +136,7 @@ export default function AdminApp() {
               }}
             >
               <div className="admin-nav">
-                {PAGES.map((p) => (
+                {visiblePages.map((p) => (
                   <button
                     key={p.id}
                     className={`admin-nav-item${page === p.id ? ' active' : ''}`}

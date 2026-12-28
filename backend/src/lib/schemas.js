@@ -170,6 +170,35 @@ export const branchStudentsDeleteBody = z.union([
   }),
 ]);
 
+// ── Photo Booth Frames (F4 / A10 / R14) ─────────────────────
+export const frameIdParam = z.object({ id });
+export const frameAssetQuery = z.object({
+  kind: z.enum(['full', 'thumb']).default('full'),
+  v: z.coerce.number().int().optional(),
+});
+export const framePostBody = z.object({
+  name: text('Frame name', 120),
+  mime_type: z.enum(['image/webp', 'image/png']).default('image/webp'),
+});
+export const frameReplaceBody = z.object({
+  name: text('Frame name', 120).optional(),
+  mime_type: z.enum(['image/webp', 'image/png']).default('image/webp'),
+});
+export const framePatchBody = z.union([
+  z.object({ order: z.array(id).min(1).max(12) }),
+  z
+    .object({
+      id,
+      name: text('Frame name', 120).optional(),
+      active: z.boolean().optional(),
+    })
+    .refine((b) => b.name !== undefined || b.active !== undefined, 'Nothing to update'),
+]);
+export const frameDeleteBody = z.object({
+  id,
+  confirm: z.literal('DELETE FRAME'),
+});
+
 // ── Scanner ─────────────────────────────────────────────────
 export const scanBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('lookup'), raw: text('QR text', 200) }),

@@ -166,6 +166,22 @@ export default function PassScreen() {
           </div>
         )}
 
+        {/* ── Photo Booth card (F4 / S7) ── */}
+        <div
+          className="card stack-sm"
+          style={{ width: '100%', maxWidth: 360, padding: '14px 16px', textAlign: 'center' }}
+        >
+          <strong style={{ fontSize: '0.96rem', color: 'var(--color-primary)' }}>
+            📸 Event Photo Booth
+          </strong>
+          <p className="text-muted" style={{ fontSize: '0.82rem' }}>
+            Snap a 4:5 photo with official event frames — saved directly on your phone.
+          </p>
+          <Link to="/booth" className="btn btn-secondary btn-full">
+            Open Photo Booth →
+          </Link>
+        </div>
+
         <div style={{ marginTop: 16, textAlign: 'center', width: '100%', maxWidth: 360 }}>
           <Link to="/recover" className="btn-link" style={{ overflowWrap: 'anywhere' }}>
             Lost your pass data? Get it back →

@@ -5,6 +5,7 @@ import { createBranchesRepository } from './branches.js';
 import { createEventsRepository } from './events.js';
 import { createGalleryRepository } from './gallery.js';
 import { createLoginAttemptsRepository } from './loginAttempts.js';
+import { createPhotoFramesRepository } from './photoFrames.js';
 import { createRegistrationsRepository } from './registrations.js';
 import { createRollMasterRepository } from './rollMaster.js';
 import { createSettingsRepository } from './settings.js';
@@ -42,6 +43,7 @@ export function createRepositories(db, env) {
     audit: createAuditRepository(db),
     loginAttempts: createLoginAttemptsRepository(db),
     gallery: createGalleryRepository(db, env),
+    photoFrames: createPhotoFramesRepository(db, env),
 
     async getSetupSignals(eventId) {
       const allBranches = await branchesRepo.listAll();

@@ -23,6 +23,7 @@ export function createFakeRepositoriesForContractTestsOnly({
   let eventSeq = 1;
   let branchSeq = 3;
   let gallerySeq = 0;
+  let frameSeq = 0;
   let auditSeq = 0;
 
   const events = [
@@ -84,6 +85,8 @@ export function createFakeRepositoriesForContractTestsOnly({
   ]);
 
   const galleryItems = [];
+  const photoFrames = [];
+  const frameBlobs = new Map();
   const auditLogs = [];
 
   const appendAudit = async (admin, action, detail = {}) => {
@@ -119,7 +122,7 @@ export function createFakeRepositoriesForContractTestsOnly({
         totalRolls,
         unassignedRolls: Math.max(0, totalRolls - assigned),
         homepagePublished: false,
-        activeFrames: 0,
+        activeFrames: photoFrames.filter((f) => f.active).length,
       };
     },
 
@@ -795,6 +798,53 @@ export function createFakeRepositoriesForContractTestsOnly({
       },
       async clear(ip, adminId) {
         loginAttempts.delete(`${ip}:${adminId}`);
+      },
+    },
+
+    photoFrames: {
+      publicUrl: (p, v = 1) => `/api/test-storage/frames/${p}?v=${v}`,
+      putTestBlob(p, buffer, contentType = 'image/webp') {
+        frameBlobs.set(p, { buffer, contentType });
+      },
+      async listActive() {
+        return photoFrames
+          .filter((f) => f.active)
+          .sort((a, b) => a.sort - b.sort || a.id - b.id);
+      },
+      async listAll() {
+        return [...photoFrames].sort((a, b) => a.sort - b.sort || a.id - b.id);
+      },
+      async countAll() {
+        return photoFrames.length;
+      },
+      async getById(id) {
+        return photoFrames.find((f) => f.id === Number(id)) ?? null;
+      },
+      async insert(row) {
+        frameSeq += 1;
+        const now = new Date().toISOString();
+        const created = { id: frameSeq, created_at: now, updated_at: now, ...row };
+        photoFrames.push(created);
+        return created;
+      },
+      async update(id, patch) {
+        const found = photoFrames.find((f) => f.id === Number(id));
+        if (!found) return null;
+        Object.assign(found, patch, { updated_at: new Date().toISOString() });
+        return found;
+      },
+      async remove(id) {
+        const idx = photoFrames.findIndex((f) => f.id === Number(id));
+        if (idx >= 0) photoFrames.splice(idx, 1);
+      },
+      async createSignedUpload(p) {
+        return { signedUrl: `/api/test-storage/frames/${p}` };
+      },
+      async downloadObject(p) {
+        return frameBlobs.get(p) ?? null;
+      },
+      async removeObjects(paths) {
+        for (const p of paths) frameBlobs.delete(p);
       },
     },
 

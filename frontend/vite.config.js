@@ -44,17 +44,30 @@ export default defineConfig({
         runtimeCaching: [
           {
             urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin && url.pathname.startsWith('/api/public/'),
+              sameOrigin &&
+              (url.pathname.startsWith('/api/public/') || url.pathname === '/api/frames'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-public',
               networkTimeoutSeconds: 5,
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 },
+              expiration: { maxEntries: 15, maxAgeSeconds: 60 * 60 * 24 * 7 },
               cacheableResponse: { statuses: [0, 200] },
             },
           },
           {
-            urlPattern: ({ url }) => url.pathname.includes('/storage/v1/object/public/'),
+            urlPattern: ({ url }) =>
+              url.pathname.includes('/storage/v1/object/public/frames/') ||
+              url.pathname.startsWith('/api/frames/asset/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'frames-images',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.includes('/storage/v1/object/public/gallery/'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'gallery-images',

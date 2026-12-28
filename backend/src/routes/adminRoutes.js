@@ -11,6 +11,11 @@ import {
   eventIdQuery,
   eventPatchBody,
   exportQuery,
+  frameDeleteBody,
+  frameIdParam,
+  framePatchBody,
+  framePostBody,
+  frameReplaceBody,
   galleryDeleteBody,
   galleryPostBody,
   loginBody,
@@ -278,6 +283,36 @@ export function createAdminRoutes(services) {
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.status(200).send(JSON.stringify(payload, null, 2));
     })
+    .all(methodNotAllowed);
+
+  router
+    .route('/frames')
+    .get(requireAdmin, requireSuper, async (req, res) => {
+      res.status(200).json(await services.frames.listAdmin());
+    })
+    .post(requireAdmin, requireSuper, validate({ body: framePostBody }), async (req, res) => {
+      res.status(201).json(await services.frames.create(req.admin, req.valid.body));
+    })
+    .patch(requireAdmin, requireSuper, validate({ body: framePatchBody }), async (req, res) => {
+      res.status(200).json(await services.frames.updateMeta(req.admin, req.valid.body));
+    })
+    .delete(requireAdmin, requireSuper, validate({ body: frameDeleteBody }), async (req, res) => {
+      res.status(200).json(await services.frames.remove(req.admin, req.valid.body));
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/frames/:id')
+    .put(
+      requireAdmin,
+      requireSuper,
+      validate({ params: frameIdParam, body: frameReplaceBody }),
+      async (req, res) => {
+        res
+          .status(200)
+          .json(await services.frames.replace(req.admin, req.valid.params.id, req.valid.body));
+      },
+    )
     .all(methodNotAllowed);
 
   router
