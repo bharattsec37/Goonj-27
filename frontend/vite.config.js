@@ -31,6 +31,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       strategies: 'generateSW',
+      includeAssets: ['icons/logo-64.png'],
 
       workbox: {
         // Precache app shell only — exclude admin chunk and qr-scanner worker (served from /public)
@@ -73,7 +74,7 @@ export default defineConfig({
         ],
 
         skipWaiting: false,
-        clientsClaim: false,
+        clientsClaim: true,
       },
 
       manifest: {
@@ -112,8 +113,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('/src/admin/')) return 'admin';
+        chunkFileNames(chunkInfo) {
+          if (chunkInfo.name === 'AdminApp') return 'assets/admin-[hash].js';
+          return 'assets/[name]-[hash].js';
         },
       },
     },
