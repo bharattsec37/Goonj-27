@@ -12,7 +12,9 @@ function isBrowserOffline() {
 }
 
 async function req(method, path, body) {
-  if (isBrowserOffline()) {
+  // Allow GET requests to proceed through fetch() even when navigator.onLine is false
+  // so the Workbox Service Worker can serve cached public site/config/frame responses offline.
+  if (method !== 'GET' && isBrowserOffline()) {
     return {
       ok: false,
       kind: 'offline',
@@ -78,6 +80,10 @@ async function req(method, path, body) {
 
 export function getConfig() {
   return req('GET', '/api/public/config');
+}
+
+export function getPublicSite() {
+  return req('GET', '/api/public/site');
 }
 
 export function register(data) {
@@ -276,6 +282,23 @@ export function reorderPhotoFrames(order) {
 }
 export function deletePhotoFrame(id) {
   return req('DELETE', '/api/admin/frames', { id, confirm: 'DELETE FRAME' });
+}
+
+// Homepage Content Management (F6)
+export function getAdminSite() {
+  return req('GET', '/api/admin/site');
+}
+export function publishAdminSite(content) {
+  return req('PUT', '/api/admin/site', content);
+}
+export function listSiteRevisions() {
+  return req('GET', '/api/admin/site/revisions');
+}
+export function revertAdminSite(version) {
+  return req('POST', '/api/admin/site/revert', { version });
+}
+export function resetAdminSite() {
+  return req('POST', '/api/admin/site/reset', { confirm: 'RESET HOMEPAGE' });
 }
 
 // Backup

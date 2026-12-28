@@ -89,6 +89,8 @@ export function createFakeRepositoriesForContractTestsOnly({
   const galleryItems = [];
   const photoFrames = [];
   const frameBlobs = new Map();
+  const siteContentByEvent = new Map();
+  const siteRevisionsByEvent = new Map();
   const auditLogs = [];
 
   const appendAudit = async (admin, action, detail = {}) => {
@@ -123,7 +125,7 @@ export function createFakeRepositoriesForContractTestsOnly({
         activeBranches,
         totalRolls,
         unassignedRolls: Math.max(0, totalRolls - assigned),
-        homepagePublished: false,
+        homepagePublished: siteContentByEvent.has(Number(eventId)),
         activeFrames: photoFrames.filter((f) => f.active).length,
       };
     },
@@ -800,6 +802,61 @@ export function createFakeRepositoriesForContractTestsOnly({
       },
       async clear(ip, adminId) {
         loginAttempts.delete(`${ip}:${adminId}`);
+      },
+    },
+
+    siteContent: {
+      async getByEvent(eventId) {
+        return siteContentByEvent.get(Number(eventId)) ?? null;
+      },
+      async listRevisions(eventId) {
+        const list = siteRevisionsByEvent.get(Number(eventId)) ?? [];
+        return [...list].sort((a, b) => b.version - a.version).slice(0, 20);
+      },
+      async getRevision(eventId, version) {
+        const list = siteRevisionsByEvent.get(Number(eventId)) ?? [];
+        return list.find((r) => r.version === Number(version)) ?? null;
+      },
+      async publish({ eventId, content, admin, action = 'PUBLISH_SITE_CONTENT' }) {
+        const evId = Number(eventId);
+        if (!events.some((e) => e.id === evId)) {
+          return { ok: false, code: 'NOT_FOUND', message: 'Event not found.' };
+        }
+        const existing = siteContentByEvent.get(evId);
+        const revs = siteRevisionsByEvent.get(evId) ?? [];
+        const maxRev = revs.reduce((m, r) => Math.max(m, r.version), existing?.version ?? 0);
+        const nextVersion = maxRev + 1;
+        const now = new Date().toISOString();
+
+        const row = {
+          event_id: evId,
+          content: structuredClone(content),
+          version: nextVersion,
+          updated_by: admin.name,
+          updated_at: now,
+        };
+        siteContentByEvent.set(evId, row);
+
+        revs.push({
+          id: nextVersion,
+          event_id: evId,
+          version: nextVersion,
+          content: structuredClone(content),
+          saved_by: admin.name,
+          saved_at: now,
+        });
+        revs.sort((a, b) => b.version - a.version);
+        if (revs.length > 20) revs.length = 20;
+        siteRevisionsByEvent.set(evId, revs);
+
+        await appendAudit(admin, action, { event_id: evId, version: nextVersion });
+        return {
+          ok: true,
+          event_id: evId,
+          version: nextVersion,
+          updated_by: admin.name,
+          updated_at: now,
+        };
       },
     },
 

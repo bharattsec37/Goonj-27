@@ -9,6 +9,7 @@ import { createPhotoFramesRepository } from './photoFrames.js';
 import { createRegistrationsRepository } from './registrations.js';
 import { createRollMasterRepository } from './rollMaster.js';
 import { createSettingsRepository } from './settings.js';
+import { createSiteContentRepository } from './siteContent.js';
 import { fetchAll, unwrap } from './support.js';
 
 function isMissingSchemaObject(error) {
@@ -44,6 +45,7 @@ export function createRepositories(db, env) {
     loginAttempts: createLoginAttemptsRepository(db),
     gallery: createGalleryRepository(db, env),
     photoFrames: createPhotoFramesRepository(db, env),
+    siteContent: createSiteContentRepository(db),
 
     async getSetupSignals(eventId) {
       const allBranches = await branchesRepo.listAll();

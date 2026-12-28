@@ -34,6 +34,15 @@ export function createPublicRoutes(services) {
     .all(methodNotAllowed);
 
   router
+    .route('/public/site')
+    .get(async (req, res) => {
+      const result = await services.site.getPublicSite();
+      res.setHeader('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=300');
+      res.status(200).json(result);
+    })
+    .all(methodNotAllowed);
+
+  router
     .route('/register')
     .post(noStore, validate({ body: registerBody }), async (req, res) => {
       const result = await services.public.register(req.valid.body);

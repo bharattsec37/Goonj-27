@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ErrorBanner from '../components/ErrorBanner.jsx';
-import { getConfig, register } from '../lib/api.js';
+import { getConfig, getPublicSite, register } from '../lib/api.js';
 import { loadPass, savePass } from '../lib/pass.js';
 
 const ERROR_MESSAGES = {
@@ -18,6 +18,7 @@ export default function Audience() {
 
   const [config, setConfig] = useState(null);
   const [configErr, setConfigErr] = useState(null);
+  const [announcements, setAnnouncements] = useState([]);
 
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
@@ -40,6 +41,11 @@ export default function Audience() {
         setBranch((prev) => prev || (res.branches.length > 0 ? String(res.branches[0].id) : ''));
       } else {
         setConfigErr(res);
+      }
+    });
+    getPublicSite().then((res) => {
+      if (res.ok && Array.isArray(res.announcements)) {
+        setAnnouncements(res.announcements);
       }
     });
   }, []);
@@ -111,6 +117,16 @@ export default function Audience() {
 
   return (
     <div>
+      {announcements.length > 0 && (
+        <div className="p-4 stack-sm" style={{ paddingBottom: 0 }}>
+          {announcements.map((item, idx) => (
+            <div key={idx} className="banner banner-waiting" role="status">
+              {item.pinned ? <strong>📌 </strong> : null}
+              {item.text}
+            </div>
+          ))}
+        </div>
+      )}
       {config.event.venue && config.event.venue !== 'TBD' && (
         <div className="venue-mini">
           <strong>📍 {config.event.venue}</strong>

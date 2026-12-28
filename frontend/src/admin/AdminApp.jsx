@@ -6,6 +6,7 @@ import AdminAccess from './AdminAccess.jsx';
 import Branches from './Branches.jsx';
 import Dashboard from './Dashboard.jsx';
 import Guide from './Guide.jsx';
+import HomepageEditor from './HomepageEditor.jsx';
 import Login from './Login.jsx';
 import Logs from './Logs.jsx';
 import PhotoDrive from './PhotoDrive.jsx';
@@ -26,6 +27,7 @@ const PAGES = [
   { id: 'students', label: 'Students data', icon: '📋' },
   { id: 'qr', label: 'QR data', icon: '🔑' },
   { id: 'branches', label: 'Branches', icon: '🌿' },
+  { id: 'homepage', label: 'Homepage', icon: '🏠' },
   { id: 'frames', label: 'Photo frames', icon: '🎞', superOnly: true },
   { id: 'drive', label: 'Photo Drive', icon: '📁' },
   { id: 'gallery', label: 'Add', icon: '🖼' },
@@ -68,6 +70,8 @@ export default function AdminApp() {
         return <QrData />;
       case 'branches':
         return <Branches />;
+      case 'homepage':
+        return <HomepageEditor />;
       case 'frames':
         return <PhotoFrames />;
       case 'drive':

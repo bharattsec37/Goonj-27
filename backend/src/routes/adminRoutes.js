@@ -29,6 +29,9 @@ import {
   rollMasterPostBody,
   scanBody,
   setActiveBody,
+  siteContentPutBody,
+  siteResetBody,
+  siteRevertBody,
   studentsQuery,
 } from '../lib/schemas.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
@@ -191,6 +194,37 @@ export function createAdminRoutes(services) {
     })
     .put(requireAdmin, validate({ body: drivePutBody }), async (req, res) => {
       res.status(200).json(await services.event.updatePhotoDrive(req.admin, req.valid.body));
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/site')
+    .get(requireAdmin, async (req, res) => {
+      res.status(200).json(await services.site.getAdminSite());
+    })
+    .put(requireAdmin, validate({ body: siteContentPutBody }), async (req, res) => {
+      res.status(200).json(await services.site.publish(req.admin, req.valid.body));
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/site/revisions')
+    .get(requireAdmin, async (req, res) => {
+      res.status(200).json(await services.site.listRevisions());
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/site/revert')
+    .post(requireAdmin, requireSuper, validate({ body: siteRevertBody }), async (req, res) => {
+      res.status(200).json(await services.site.revert(req.admin, req.valid.body));
+    })
+    .all(methodNotAllowed);
+
+  router
+    .route('/site/reset')
+    .post(requireAdmin, requireSuper, validate({ body: siteResetBody }), async (req, res) => {
+      res.status(200).json(await services.site.resetToDefaults(req.admin));
     })
     .all(methodNotAllowed);
 

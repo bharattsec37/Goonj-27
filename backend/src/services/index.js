@@ -6,6 +6,7 @@ import { createGalleryService } from './galleryService.js';
 import { createPublicService } from './publicService.js';
 import { createQrService } from './qrService.js';
 import { createScanService } from './scanService.js';
+import { createSiteContentService } from './siteContentService.js';
 import { createStudentsService } from './studentsService.js';
 
 export function createServices({ repositories, env }) {
@@ -18,6 +19,7 @@ export function createServices({ repositories, env }) {
     event: createEventService({ repositories }),
     gallery: createGalleryService({ repositories }),
     frames: createFrameService({ repositories }),
+    site: createSiteContentService({ repositories }),
     scan: createScanService({ repositories }),
     logs: {
       async list({ page, limit, q }) {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { optionalDriveUrlSchema } from './driveUrl.js';
+import { siteContentSchema } from './siteContentSchema.js';
 
 const text = (label, max) =>
   z.string({ required_error: `${label} is required` }).trim().min(1, `${label} is required`).max(max);
@@ -193,6 +194,15 @@ export const framePatchBody = z.union([
 export const frameDeleteBody = z.object({
   id,
   confirm: z.literal('DELETE FRAME'),
+});
+
+// ── Homepage Content Management (F6 / A12 / R16) ────────────
+export const siteContentPutBody = siteContentSchema;
+export const siteRevertBody = z.object({
+  version: z.coerce.number().int().positive(),
+});
+export const siteResetBody = z.object({
+  confirm: z.literal('RESET HOMEPAGE'),
 });
 
 // ── Scanner ─────────────────────────────────────────────────

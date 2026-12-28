@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DEFAULT_SITE_CONTENT } from '../content/landing.js';
-import { getConfig } from '../lib/api.js';
+import { getPublicSite } from '../lib/api.js';
 import { isStandalone } from '../App.jsx';
 
 /** Detect in-app browsers (Instagram, WhatsApp, Facebook, Snapchat). */
@@ -25,10 +25,11 @@ function isAndroidChrome() {
 export default function Landing({ draftContent = null, previewMode = false }) {
   const navigate = useNavigate();
   const [installReady, setInstallReady] = useState(false);
+  const [liveSite, setLiveSite] = useState(null);
   const [liveEvent, setLiveEvent] = useState(null);
   const deferredPrompt = useRef(null);
 
-  const site = draftContent || DEFAULT_SITE_CONTENT;
+  const site = draftContent || liveSite || DEFAULT_SITE_CONTENT;
   const hero = site.hero || DEFAULT_SITE_CONTENT.hero;
   const eventMeta = site.event || DEFAULT_SITE_CONTENT.event;
   const timeline = Array.isArray(site.timeline) ? site.timeline : [];
@@ -44,12 +45,12 @@ export default function Landing({ draftContent = null, previewMode = false }) {
   }, [navigate, previewMode]);
 
   useEffect(() => {
-    if (previewMode) return;
+    if (previewMode) return undefined;
     let active = true;
-    getConfig().then((res) => {
-      if (active && res.ok && res.event) {
-        setLiveEvent(res.event);
-      }
+    getPublicSite().then((res) => {
+      if (!active || !res.ok) return;
+      if (res.content) setLiveSite(res.content);
+      if (res.event) setLiveEvent(res.event);
     });
     return () => {
       active = false;
