@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { exportStudents, listStudents } from '../lib/api.js';
+import BranchStatsChart from './BranchStatsChart.jsx';
 
 function fmt(ts) {
   if (!ts) return '—';
@@ -139,6 +140,7 @@ export default function StudentsData() {
   return (
     <div className="stack">
       <h2 style={{ fontWeight: 700, color: 'var(--color-primary)' }}>Students Data</h2>
+      <BranchStatsChart />
       <div className="sub-tabs">
         {['registered','attended'].map(t => (
           <button key={t} className={`sub-tab-btn${tab===t?' active':''}`}
