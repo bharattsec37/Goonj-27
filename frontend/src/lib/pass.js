@@ -69,7 +69,16 @@ export async function renderQR(canvas, token) {
   const QRCode = (await import('qrcode')).default;
 
   const content = `GOONJ:${token}`;
-  const SIZE = 300;
+  const measuredCss =
+    (canvas.parentElement ? canvas.parentElement.clientWidth - 20 : 0) ||
+    canvas.clientWidth ||
+    260;
+  const logicalSize = Math.max(200, Math.min(320, Math.round(measuredCss)));
+  const dpr = Math.min(
+    3,
+    Math.max(2, Math.ceil((typeof window !== 'undefined' && window.devicePixelRatio) || 2)),
+  );
+  const SIZE = logicalSize * dpr;
   const DARK = '#1b2a4a';
 
   const qr = QRCode.create(content, { errorCorrectionLevel: 'H' });
@@ -110,13 +119,13 @@ export async function renderQR(canvas, token) {
   try {
     const img = await loadImage('/icons/logo-64.png');
     const logoSize = Math.round(SIZE * 0.18);
-    const haloPad = 4;
+    const haloPad = Math.round(4 * dpr);
     const haloSize = logoSize + haloPad * 2;
     const cx = (SIZE - haloSize) / 2;
     const cy = (SIZE - haloSize) / 2;
 
     ctx.fillStyle = '#ffffff';
-    fillRoundRect(ctx, cx, cy, haloSize, haloSize, 6);
+    fillRoundRect(ctx, cx, cy, haloSize, haloSize, 6 * dpr);
     ctx.drawImage(img, cx + haloPad, cy + haloPad, logoSize, logoSize);
   } catch {
     // Logo optional if offline before icon cached; QR remains valid

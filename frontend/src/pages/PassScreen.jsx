@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { DEFAULT_SITE_CONTENT } from '../content/landing.js';
-import { loadPass, savePass, renderQR } from '../lib/pass.js';
 import { pollStatus } from '../lib/api.js';
+import { loadPass, renderQR, savePass } from '../lib/pass.js';
 
 // Jitter: poll every 35–55 seconds
 function jitterMs() {
@@ -10,34 +10,30 @@ function jitterMs() {
 }
 
 export default function PassScreen() {
-  const navigate  = useNavigate();
+  const navigate = useNavigate();
   const canvasRef = useRef(null);
-  const timerRef  = useRef(null);
+  const timerRef = useRef(null);
 
-  const [pass,     setPass]     = useState(() => loadPass());
-  const [qrReady,  setQrReady]  = useState(false);
-  const [qrError,  setQrError]  = useState(null);
-  const [polling,  setPolling]  = useState(false);
+  const [pass, setPass] = useState(() => loadPass());
+  const [qrReady, setQrReady] = useState(false);
+  const [qrError, setQrError] = useState(null);
+  const [polling, setPolling] = useState(false);
 
-  // Redirect if no pass is saved in localStorage
   useEffect(() => {
     if (!pass) navigate('/home', { replace: true });
   }, [pass, navigate]);
 
-  // Render QR whenever pass is confirmed
   useEffect(() => {
     if (!pass || pass.status !== 'confirmed' || !canvasRef.current) return;
     setQrReady(false);
     setQrError(null);
     renderQR(canvasRef.current, pass.token)
       .then(() => setQrReady(true))
-      .catch(err => {
-        console.error('QR render failed:', err);
+      .catch(() => {
         setQrError('QR could not be rendered. Please reload.');
       });
   }, [pass]);
 
-  // Poll for status change while waiting, only while page is visible (SPEC S4)
   const checkStatus = useCallback(async () => {
     if (!pass || pass.status !== 'waiting') return;
     setPolling(true);
@@ -51,7 +47,7 @@ export default function PassScreen() {
   }, [pass]);
 
   useEffect(() => {
-    if (!pass || pass.status !== 'waiting') return;
+    if (!pass || pass.status !== 'waiting') return undefined;
 
     function scheduleNext() {
       timerRef.current = setTimeout(async () => {
@@ -62,13 +58,11 @@ export default function PassScreen() {
       }, jitterMs());
     }
 
-    // Also poll on visibility change (user comes back to tab/app)
     function onVisible() {
       if (document.visibilityState === 'visible') checkStatus();
     }
     document.addEventListener('visibilitychange', onVisible);
 
-    // Initial check after a short delay
     timerRef.current = setTimeout(checkStatus, 3000);
     scheduleNext();
 
@@ -82,7 +76,6 @@ export default function PassScreen() {
 
   return (
     <div className="page" style={{ background: 'var(--color-surface)' }}>
-      {/* Top bar */}
       <header className="topbar">
         <span className="topbar-title">Your Pass</span>
         <Link to="/home" className="topbar-icon" aria-label="Back to home" title="Back to home">
@@ -90,9 +83,7 @@ export default function PassScreen() {
         </Link>
       </header>
 
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '8px 16px 32px' }}>
-
-        {/* ── Confirmed: show QR card ── */}
+      <main className="pass-main">
         {pass.status === 'confirmed' && (
           <div className="pass-card">
             <div className="pass-event-name">
@@ -101,19 +92,36 @@ export default function PassScreen() {
 
             <div className="pass-name">{pass.name}</div>
             <div className="pass-meta">{pass.branch}</div>
-            <div className="pass-meta" style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>
+            <div className="pass-meta" style={{ fontFamily: 'monospace', fontSize: '0.82rem' }}>
               Roll: {pass.roll}
             </div>
 
             <span className="status-badge status-confirmed">✓ Confirmed</span>
 
             <div className="pass-qr" aria-label="QR code for entry">
-              {qrError
-                ? <div className="banner banner-error" style={{ margin: 0 }}>{qrError}</div>
-                : <canvas ref={canvasRef} width={300} height={300} />
-              }
+              {qrError ? (
+                <div className="banner banner-error" style={{ margin: 0, lineHeight: 1.4 }}>
+                  {qrError}
+                </div>
+              ) : (
+                <canvas
+                  ref={canvasRef}
+                  style={{ display: qrReady ? 'block' : 'none' }}
+                />
+              )}
               {!qrReady && !qrError && (
-                <div style={{ width: 300, height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: 'var(--color-text-muted)',
+                    fontSize: '0.85rem',
+                    lineHeight: 1.3,
+                  }}
+                >
                   Generating QR…
                 </div>
               )}
@@ -125,39 +133,49 @@ export default function PassScreen() {
           </div>
         )}
 
-        {/* ── Waiting: show status card ── */}
         {pass.status === 'waiting' && (
-          <div className="pass-card" style={{ maxWidth: 360, marginTop: 24 }}>
+          <div className="pass-card">
             <div className="pass-event-name">
               {pass.eventName || DEFAULT_SITE_CONTENT.hero.title}
             </div>
             <div className="pass-name">{pass.name}</div>
-            <div className="pass-meta">{pass.branch} · {pass.roll}</div>
+            <div className="pass-meta">
+              {pass.branch} · {pass.roll}
+            </div>
 
-            <span className="status-badge status-waiting" style={{ marginTop: 16 }}>
+            <span className="status-badge status-waiting" style={{ marginTop: 14 }}>
               On Waiting List
             </span>
 
-            <div className="banner banner-waiting" style={{ marginTop: 16, textAlign: 'left' }}>
-              <strong>Limit reached.</strong> Your request has been sent to the committee for approval.
-              You will get a QR pass once approved. This page checks automatically every minute.
+            <div className="banner banner-waiting" style={{ marginTop: 14, textAlign: 'left' }}>
+              <strong>Limit reached.</strong> Your request has been sent to the committee for
+              approval. You will get a QR pass once approved. This page checks automatically every
+              minute.
             </div>
 
-            <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginTop: 12 }}>
+            <p
+              style={{
+                fontSize: '0.8rem',
+                color: 'var(--color-text-muted)',
+                marginTop: 12,
+                overflowWrap: 'anywhere',
+              }}
+            >
               {polling ? 'Checking…' : 'Auto-checking for updates.'}
             </p>
           </div>
         )}
 
-        {/* ── Pass lost / recover link ── */}
-        <div style={{ marginTop: 24, textAlign: 'center' }}>
-          <Link to="/recover" className="btn-link">
+        <div style={{ marginTop: 16, textAlign: 'center', width: '100%', maxWidth: 360 }}>
+          <Link to="/recover" className="btn-link" style={{ overflowWrap: 'anywhere' }}>
             Lost your pass data? Get it back →
           </Link>
         </div>
 
-        {/* Offline notice */}
-        <p className="text-muted text-center mt-4" style={{ fontSize: '0.8rem' }}>
+        <p
+          className="text-muted text-center mt-4"
+          style={{ fontSize: '0.8rem', maxWidth: 360, overflowWrap: 'anywhere' }}
+        >
           Your pass is saved on this device and works offline.
         </p>
       </main>

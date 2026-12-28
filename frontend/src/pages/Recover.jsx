@@ -90,10 +90,24 @@ export default function Recover() {
         </Link>
       </header>
 
-      <main style={{ flex: 1 }}>
+      <main
+        style={{
+          flex: 1,
+          width: '100%',
+          minWidth: 0,
+          paddingLeft: 'env(safe-area-inset-left, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        }}
+      >
         <form
-          className="p-6 stack"
-          style={{ maxWidth: 480, margin: '0 auto' }}
+          className="stack"
+          style={{
+            width: '100%',
+            maxWidth: 480,
+            minWidth: 0,
+            margin: '0 auto',
+            padding: 'clamp(14px, 4.5vw, 24px)',
+          }}
           onSubmit={handleSubmit}
           noValidate
           aria-label="Recover pass form"
