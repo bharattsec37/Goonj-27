@@ -53,6 +53,16 @@ for (const tracked of allTracked) {
       );
     }
   }
+
+  const fullTrackedPath = path.join(root, tracked);
+  if (fs.existsSync(fullTrackedPath) && /\.(js|jsx|mjs|ts|json|md|yml|yaml|sql)$/i.test(tracked)) {
+    const text = fs.readFileSync(fullTrackedPath, 'utf8');
+    if (/sb_secret_[A-Za-z0-9_-]{10,}/.test(text) || /sb_publishable_[A-Za-z0-9_-]{10,}/.test(text)) {
+      errors.push(
+        `${tracked} contains an sb_secret_ or sb_publishable_ token literal (blocks GitHub Push Protection; use non-prefixed fake strings in tests)`,
+      );
+    }
+  }
 }
 
 function walkJs(dir) {
