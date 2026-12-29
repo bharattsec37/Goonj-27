@@ -1,7 +1,8 @@
 import js from '@eslint/js';
-import globals from 'globals';
+import importXPlugin from 'eslint-plugin-import-x';
 import reactPlugin from 'eslint-plugin-react';
 import reactHooksPlugin from 'eslint-plugin-react-hooks';
+import globals from 'globals';
 
 export default [
   {
@@ -14,6 +15,17 @@ export default [
     ],
   },
   js.configs.recommended,
+  {
+    files: ['**/*.{js,mjs,jsx}'],
+    plugins: {
+      'import-x': importXPlugin,
+    },
+    rules: {
+      'import-x/named': 'error',
+      'import-x/default': 'error',
+      'import-x/no-duplicates': 'error',
+    },
+  },
   {
     files: ['**/*.{js,mjs}'],
     languageOptions: {

@@ -20,3 +20,4 @@ data/
 playwright-report
 test-results
 .local-dev-db.json
+*.timestamp-*.mjs

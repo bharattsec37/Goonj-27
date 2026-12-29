@@ -39,6 +39,8 @@
  * ─────────────────────────────────────────────────────
  */
 
+import http from 'node:http';
+import https from 'node:https';
 import { assertDestructiveAllowed } from './lib/destructiveGuard.js';
 
 const BASE_URL   = process.env.BASE_URL  || 'http://localhost:4000';
@@ -48,16 +50,45 @@ const PASS_LIMIT = 500;
 const TOTAL      = 600;
 const BRANCH     = 'Computer Science';
 
+const parsedBase = new URL(BASE_URL);
+const isHttps    = parsedBase.protocol === 'https:';
+const transport  = isHttps ? https : http;
+const httpAgent  = new transport.Agent({ keepAlive: true, maxSockets: 100 });
+
 // ── helpers ────────────────────────────────────────────────
 
-async function post(path, body) {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify(body),
+function post(path, body) {
+  const payload = JSON.stringify(body);
+  const target = new URL(path, BASE_URL);
+  return new Promise((resolve, reject) => {
+    const req = transport.request(
+      target,
+      {
+        method: 'POST',
+        agent: httpAgent,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          let json = {};
+          try {
+            json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          } catch {
+            json = {};
+          }
+          resolve({ status: res.statusCode ?? 0, body: json });
+        });
+      },
+    );
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
   });
-  const json = await res.json();
-  return { status: res.status, body: json };
 }
 
 function pad(n, w = 4) {

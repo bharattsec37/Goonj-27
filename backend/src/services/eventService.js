@@ -1,25 +1,15 @@
 import { conflict, forbidden, fromRpcFailure, notFound } from '../lib/errors.js';
 
-export function createEventService({ repositories }) {
+export function createEventService({ repositories, publicCache }) {
   const { events, branches, registrations, rollMaster, gallery, photoFrames, siteContent, audit } =
     repositories;
 
   return {
     async getDashboard() {
-      const event = await events.getActive();
-      if (!event) throw notFound('NO_ACTIVE_EVENT', 'No active event found.');
-      const [counts, signals] = await Promise.all([
-        registrations.counts(event.id),
-        repositories.getSetupSignals
-          ? repositories.getSetupSignals(event.id)
-          : Promise.resolve({
-              activeBranches: [],
-              totalRolls: 0,
-              unassignedRolls: 0,
-              homepagePublished: false,
-              activeFrames: 0,
-            }),
-      ]);
+      const dash = await repositories.getAdminDashboard();
+      if (!dash.ok) throw fromRpcFailure(dash);
+
+      const { event, counters, signals, schema } = dash;
 
       const eventConfigured = Boolean(
         event.name &&
@@ -48,8 +38,12 @@ export function createEventService({ repositories }) {
           main_drive_url: event.main_drive_url ?? null,
         },
         counters: {
-          ...counts,
+          ...counters,
           limit: event.pass_limit,
+        },
+        schema: {
+          schema_ok: Boolean(schema?.schema_ok ?? true),
+          missing: schema?.missing ?? [],
         },
         checklist: {
           event_details: {
@@ -133,6 +127,7 @@ export function createEventService({ repositories }) {
         main_drive_url: mainUrl,
       });
 
+      publicCache?.clear();
       return {
         ok: true,
         event_id: event.id,
@@ -174,6 +169,7 @@ export function createEventService({ repositories }) {
       }
 
       const updated = await events.getById(eventId);
+      publicCache?.clear();
       return {
         ok: true,
         registration_open: updated.registration_open,
@@ -190,6 +186,7 @@ export function createEventService({ repositories }) {
         admin,
       });
       if (!result.ok) throw fromRpcFailure(result);
+      publicCache?.clear();
       return { ok: true, event_id: result.event_id };
     },
 
@@ -202,6 +199,7 @@ export function createEventService({ repositories }) {
       try {
         const created = await branches.create(name);
         await audit.append(admin, 'ADD_BRANCH', { id: created.id, name });
+        publicCache?.clear();
         return { ok: true, id: created.id };
       } catch (err) {
         if (err.code === '23505') {
@@ -217,6 +215,7 @@ export function createEventService({ repositories }) {
           body.order.map((branchId, index) => branches.update(branchId, { sort: index + 1 })),
         );
         await audit.append(admin, 'REORDER_BRANCHES', { order: body.order });
+        publicCache?.clear();
         return { ok: true };
       }
 
@@ -233,6 +232,7 @@ export function createEventService({ repositories }) {
         throw err;
       }
       await audit.append(admin, 'UPDATE_BRANCH', { id: body.id, ...patch });
+      publicCache?.clear();
       return { ok: true };
     },
 

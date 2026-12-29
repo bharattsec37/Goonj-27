@@ -2,7 +2,7 @@ import { conflict, forbidden, notFound } from '../lib/errors.js';
 
 export const MAX_PHOTO_FRAMES = 12;
 
-export function createFrameService({ repositories }) {
+export function createFrameService({ repositories, publicCache }) {
   const { photoFrames, audit } = repositories;
 
   function toPublicDto(row) {
@@ -34,11 +34,17 @@ export function createFrameService({ repositories }) {
 
   return {
     async listPublic() {
-      const rows = await photoFrames.listActive();
-      return {
-        ok: true,
-        frames: rows.map(toPublicDto),
+      const load = async () => {
+        const rows = await photoFrames.listActive();
+        return {
+          ok: true,
+          frames: rows.map(toPublicDto),
+        };
       };
+      if (publicCache) {
+        return publicCache.getOrLoad('public:frames', 60_000, load);
+      }
+      return load();
     },
 
     async getAsset(id, kind = 'full') {
@@ -97,6 +103,7 @@ export function createFrameService({ repositories }) {
         version: 1,
       });
 
+      publicCache?.clear();
       return {
         ok: true,
         frame: toAdminDto(created),
@@ -137,6 +144,7 @@ export function createFrameService({ repositories }) {
         version: nextVersion,
       });
 
+      publicCache?.clear();
       return {
         ok: true,
         frame: toAdminDto(updated),
@@ -155,6 +163,7 @@ export function createFrameService({ repositories }) {
           ),
         );
         await audit.append(admin, 'REORDER_PHOTO_FRAMES', { order: body.order });
+        publicCache?.clear();
         return { ok: true };
       }
 
@@ -172,6 +181,7 @@ export function createFrameService({ repositories }) {
         ...(body.active !== undefined ? { active: updated.active } : {}),
       });
 
+      publicCache?.clear();
       return { ok: true, frame: toAdminDto(updated) };
     },
 
@@ -187,6 +197,7 @@ export function createFrameService({ repositories }) {
         id: existing.id,
         name: existing.name,
       });
+      publicCache?.clear();
       return { ok: true };
     },
   };

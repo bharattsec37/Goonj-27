@@ -70,9 +70,21 @@ export function createBranchRollService({ repositories }) {
       };
     },
 
+    async previewConflicts(branchId, { event_id: eventId, rolls }) {
+      const [event] = await Promise.all([resolveEvent(eventId), resolveBranch(branchId)]);
+      const result = await rollMaster.previewBranchConflicts({
+        eventId: event.id,
+        branchId: Number(branchId),
+        rolls,
+      });
+      if (!result.ok) throw fromRpcFailure(result);
+      return result;
+    },
+
     async importBatch(admin, branchId, body) {
-      const { event_id: eventId, mode, force_move: forceMove, rows } = body;
-      if ((mode === 'replace' || forceMove) && !admin.is_super) {
+      const { event_id: eventId, mode, import_id: importId, force_move: forceMove, rows } = body;
+      const isReplace = mode === 'replace' || Boolean(importId);
+      if ((isReplace || forceMove) && !admin.is_super) {
         throw forbidden(
           'Only Super Admin can replace branch data or move conflicting roll numbers.',
         );
@@ -80,10 +92,11 @@ export function createBranchRollService({ repositories }) {
 
       const [event] = await Promise.all([resolveEvent(eventId), resolveBranch(branchId)]);
 
+      const rpcMode = importId ? `replace_batch:${importId}` : mode;
       const result = await rollMaster.importBranchRolls({
         eventId: event.id,
         branchId: Number(branchId),
-        mode,
+        mode: rpcMode,
         rows,
         forceMove: Boolean(forceMove),
         admin,
@@ -93,16 +106,31 @@ export function createBranchRollService({ repositories }) {
       return result;
     },
 
+    async finalizeReplace(admin, branchId, { event_id: eventId, import_id: importId }) {
+      if (!admin.is_super) {
+        throw forbidden('Only Super Admin can finalize a branch data replacement.');
+      }
+      const [event] = await Promise.all([resolveEvent(eventId), resolveBranch(branchId)]);
+      const result = await rollMaster.finalizeBranchImport({
+        eventId: event.id,
+        branchId: Number(branchId),
+        importId,
+        admin,
+      });
+      if (!result.ok) throw fromRpcFailure(result);
+      return result;
+    },
+
     async deleteStudents(admin, branchId, body) {
+      if (!admin.is_super) {
+        throw forbidden('Only Super Admin can delete branch roll data.');
+      }
       const [event, branch] = await Promise.all([
         resolveEvent(body.event_id),
         resolveBranch(branchId),
       ]);
 
       if ('all' in body && body.all === true) {
-        if (!admin.is_super) {
-          throw forbidden('Only Super Admin can delete all roll data for a branch.');
-        }
         const result = await rollMaster.clearBranchRolls({
           eventId: event.id,
           branchId: branch.id,
@@ -113,6 +141,16 @@ export function createBranchRollService({ repositories }) {
       }
 
       const existingReg = await registrations.findByRoll(event.id, body.roll_no);
+      if (existingReg) {
+        return {
+          ok: true,
+          deleted: 0,
+          kept_registered: 1,
+          preserved_registration: true,
+          message: `Roll ${body.roll_no} has an active registration and was kept in roll_master so pass recovery stays available.`,
+        };
+      }
+
       const deleted = await rollMaster.deleteOneInBranch(event.id, branch.id, body.roll_no);
       if (deleted === 0) {
         throw notFound('NOT_FOUND', `Roll ${body.roll_no} not found in ${branch.name}.`);
@@ -123,13 +161,13 @@ export function createBranchRollService({ repositories }) {
         branch_id: branch.id,
         branch_name: branch.name,
         roll_no: body.roll_no,
-        had_registration: Boolean(existingReg),
       });
 
       return {
         ok: true,
         deleted,
-        preserved_registration: Boolean(existingReg),
+        kept_registered: 0,
+        preserved_registration: false,
       };
     },
   };

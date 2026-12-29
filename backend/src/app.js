@@ -22,7 +22,11 @@ export function createApp({ env, repositories, logger: customLogger } = {}) {
       crossOriginEmbedderPolicy: false,
     }),
   );
-  app.use(requestContext(logger));
+  app.use(
+    requestContext(logger, {
+      includeTimings: resolvedEnv.NODE_ENV !== 'production',
+    }),
+  );
   app.use(express.json({ limit: '512kb' }));
 
   app.use('/api', createApiRouter(services));

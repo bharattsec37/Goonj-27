@@ -5,7 +5,7 @@ import {
   normalizeSiteContent,
 } from '../lib/siteContentSchema.js';
 
-export function createSiteContentService({ repositories }) {
+export function createSiteContentService({ repositories, publicCache }) {
   const { events, siteContent, gallery } = repositories;
 
   async function resolveActiveEvent() {
@@ -16,45 +16,61 @@ export function createSiteContentService({ repositories }) {
     return event;
   }
 
+  async function loadPublicSiteUncached() {
+    const [event, siteRow, homepagePhotos, activeBranches] = await Promise.all([
+      resolveActiveEvent(),
+      siteContent.getForActiveEvent ? siteContent.getForActiveEvent() : Promise.resolve(null),
+      gallery.listHomepagePhotos ? gallery.listHomepagePhotos() : Promise.resolve([]),
+      repositories.branches ? repositories.branches.listActive() : Promise.resolve([]),
+    ]);
+    const row =
+      siteRow && siteRow.event_id === event.id
+        ? siteRow
+        : siteContent.getForActiveEvent
+          ? null
+          : await siteContent.getByEvent(event.id);
+
+    const content = normalizeSiteContent(row?.content ?? DEFAULT_SITE_CONTENT);
+    const activeAnnouncements = filterActiveAnnouncements(content.announcements);
+
+    return {
+      ok: true,
+      published: Boolean(row),
+      version: row?.version ?? 0,
+      updated_at: row?.updated_at ?? null,
+      content: {
+        ...content,
+        announcements: activeAnnouncements,
+        photos: homepagePhotos.map((p) => ({
+          id: p.id,
+          caption: p.title,
+          url: p.full_path || p.thumb_path,
+          thumb_url: p.thumb_path,
+        })),
+      },
+      announcements: activeAnnouncements,
+      branches: activeBranches,
+      event: {
+        id: event.id,
+        name: event.name,
+        event_date: event.event_date,
+        venue: event.venue,
+        pass_limit: event.pass_limit,
+        registration_open: event.registration_open,
+      },
+      drive: {
+        upload_drive_url: event.upload_drive_url ?? null,
+        main_drive_url: event.main_drive_url ?? null,
+      },
+    };
+  }
+
   return {
     async getPublicSite() {
-      const event = await resolveActiveEvent();
-      const [row, homepagePhotos] = await Promise.all([
-        siteContent.getByEvent(event.id),
-        gallery.listHomepagePhotos ? gallery.listHomepagePhotos() : Promise.resolve([]),
-      ]);
-
-      const content = normalizeSiteContent(row?.content ?? DEFAULT_SITE_CONTENT);
-      const activeAnnouncements = filterActiveAnnouncements(content.announcements);
-
-      return {
-        ok: true,
-        published: Boolean(row),
-        version: row?.version ?? 0,
-        updated_at: row?.updated_at ?? null,
-        content: {
-          ...content,
-          announcements: activeAnnouncements,
-          photos: homepagePhotos.map((p) => ({
-            id: p.id,
-            caption: p.title,
-            url: p.full_path || p.thumb_path,
-            thumb_url: p.thumb_path,
-          })),
-        },
-        announcements: activeAnnouncements,
-        event: {
-          id: event.id,
-          name: event.name,
-          event_date: event.event_date,
-          venue: event.venue,
-          registration_open: event.registration_open,
-        },
-        drive: {
-          upload_drive_url: event.upload_drive_url ?? null,
-          main_drive_url: event.main_drive_url ?? null,
-        },
-      };
+      if (publicCache) {
+        return publicCache.getOrLoad('public:site', 30_000, loadPublicSiteUncached);
+      }
+      return loadPublicSiteUncached();
     },
 
     async getAdminSite() {
@@ -95,6 +111,7 @@ export function createSiteContentService({ repositories }) {
         action: 'PUBLISH_SITE_CONTENT',
       });
       if (!result.ok) throw fromRpcFailure(result);
+      publicCache?.clear();
       return result;
     },
 
@@ -126,6 +143,7 @@ export function createSiteContentService({ repositories }) {
         action: 'REVERT_SITE_CONTENT',
       });
       if (!result.ok) throw fromRpcFailure(result);
+      publicCache?.clear();
       return {
         ...result,
         reverted_from_version: version,
@@ -144,6 +162,7 @@ export function createSiteContentService({ repositories }) {
         action: 'RESET_SITE_CONTENT',
       });
       if (!result.ok) throw fromRpcFailure(result);
+      publicCache?.clear();
       return result;
     },
   };

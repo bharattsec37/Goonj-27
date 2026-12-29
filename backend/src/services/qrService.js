@@ -1,4 +1,4 @@
-import { conflict, fromRpcFailure, notFound } from '../lib/errors.js';
+import { conflict, forbidden, fromRpcFailure, invalid, notFound } from '../lib/errors.js';
 
 export function createQrService({ repositories }) {
   const { events, registrations, rollMaster, branches, audit } = repositories;
@@ -54,69 +54,101 @@ export function createQrService({ repositories }) {
       return result;
     },
 
-    async listRollMaster({ page, limit, q, event_id: eventId }) {
+    async listRollMaster({ page, limit, q, branch_id: branchId, event_id: eventId }) {
       const resolvedId = await resolveEventId(eventId);
       const from = (page - 1) * limit;
       const to = from + limit - 1;
-      const { rows, total } = await rollMaster.page({ eventId: resolvedId, q, from, to });
-      return { ok: true, rows, total, page, limit };
+      const [{ rows, total }, allBranches] = await Promise.all([
+        rollMaster.page({ eventId: resolvedId, branchId, q, from, to }),
+        branches.listAll(),
+      ]);
+      const branchMap = new Map(allBranches.map((b) => [b.id, b.name]));
+      const enriched = rows.map((r) => ({
+        ...r,
+        branch_name: r.branch_id != null ? (branchMap.get(r.branch_id) ?? '—') : 'Unassigned',
+      }));
+      return { ok: true, rows: enriched, total, page, limit, branches: allBranches };
     },
 
     async addRolls(admin, body) {
-      if ('rows' in body) {
-        const { rows, event_id: eventId } = body;
-        const existing = await rollMaster.existingRolls(eventId);
-        const toInsert = [];
-        let duplicates = 0;
+      const {
+        roll_no: rollNo,
+        name,
+        branch_id: branchId,
+        year,
+        section,
+        event_id: eventId,
+      } = body;
 
-        for (const row of rows) {
-          if (existing.has(row.roll_no)) {
-            duplicates += 1;
-            continue;
-          }
-          existing.add(row.roll_no);
-          toInsert.push({ event_id: eventId, roll_no: row.roll_no, name: row.name || null });
-        }
-
-        if (toInsert.length > 0) {
-          await rollMaster.insertMany(toInsert);
-        }
-        await audit.append(admin, 'BULK_ADD_ROLL_MASTER', {
-          added: toInsert.length,
-          duplicates,
-          event_id: eventId,
-        });
-        return { ok: true, status: 200, payload: { ok: true, added: toInsert.length, duplicates } };
+      if (!branchId) {
+        throw invalid('Branch is required when adding a roll number.');
       }
 
-      const { roll_no: rollNo, name, event_id: eventId } = body;
+      const allBranches = await branches.listAll();
+      const branch = allBranches.find((b) => b.id === Number(branchId));
+      if (!branch) {
+        throw notFound('NOT_FOUND', 'Selected branch not found.');
+      }
+
+      const resolvedEventId = await resolveEventId(eventId);
       const inserted = await rollMaster.insertOne({
-        event_id: eventId,
+        event_id: resolvedEventId,
         roll_no: rollNo,
         name: name || null,
+        branch_id: branch.id,
+        year: year || null,
+        section: section || null,
       });
       if (!inserted) {
         throw conflict('DUPLICATE', `Roll no. ${rollNo} already exists.`);
       }
-      await audit.append(admin, 'ADD_ROLL_MASTER', { roll_no: rollNo, event_id: eventId });
+      await audit.append(admin, 'ADD_ROLL_MASTER', {
+        roll_no: rollNo,
+        branch_id: branch.id,
+        branch_name: branch.name,
+        event_id: resolvedEventId,
+      });
       return { ok: true, status: 201, payload: { ok: true } };
     },
 
     async deleteRolls(admin, body) {
+      const resolvedEventId = await resolveEventId(body.event_id);
+
       if ('all' in body && body.all === true) {
-        const deleted = await rollMaster.deleteAll(body.event_id);
+        if (!admin.is_super) {
+          throw forbidden('Only Super Admin can delete all roll master data.');
+        }
+        const res = await rollMaster.deleteAll(resolvedEventId);
+        const deleted = typeof res === 'number' ? res : res.deleted;
+        const keptRegistered = typeof res === 'number' ? 0 : (res.kept_registered ?? 0);
         await audit.append(admin, 'DELETE_ALL_ROLL_MASTER', {
-          event_id: body.event_id,
+          event_id: resolvedEventId,
           deleted,
+          kept_registered: keptRegistered,
         });
-        return { ok: true, deleted };
+        return { ok: true, deleted, kept_registered: keptRegistered };
       }
-      await rollMaster.deleteOne(body.event_id, body.roll_no);
+
+      const existingReg = await registrations.findByRoll(resolvedEventId, body.roll_no);
+      if (existingReg) {
+        return {
+          ok: true,
+          deleted: 0,
+          kept_registered: 1,
+          message: `Roll ${body.roll_no} has an active registration and was kept in roll_master so pass recovery stays available.`,
+        };
+      }
+
+      const deleted = await rollMaster.deleteOne(resolvedEventId, body.roll_no, body.branch_id);
+      if (deleted === 0) {
+        throw notFound('NOT_FOUND', `Roll ${body.roll_no} not found.`);
+      }
       await audit.append(admin, 'DELETE_ROLL_MASTER', {
         roll_no: body.roll_no,
-        event_id: body.event_id,
+        branch_id: body.branch_id ?? null,
+        event_id: resolvedEventId,
       });
-      return { ok: true };
+      return { ok: true, deleted, kept_registered: 0 };
     },
   };
 }

@@ -26,7 +26,7 @@ try {
 const logger = createLogger(env);
 const app = createApp({ env, logger });
 
-const server = app.listen(env.PORT, () => {
+const server = app.listen(env.PORT, '0.0.0.0', 2048, () => {
   logger.info({ port: env.PORT, nodeEnv: env.NODE_ENV }, 'Goonj backend listening');
 });
 

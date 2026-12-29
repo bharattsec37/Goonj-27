@@ -12,6 +12,16 @@ export function createSiteContentRepository(db) {
       );
     },
 
+    async getForActiveEvent() {
+      return unwrap(
+        await db
+          .from('site_content')
+          .select('event_id, content, version, updated_by, updated_at, events!inner(is_active)')
+          .eq('events.is_active', true)
+          .maybeSingle(),
+      );
+    },
+
     async listRevisions(eventId) {
       return unwrap(
         await db

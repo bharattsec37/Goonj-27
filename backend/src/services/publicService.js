@@ -1,7 +1,41 @@
 import { AppError, fromRpcFailure, unauthorized } from '../lib/errors.js';
 
-export function createPublicService({ repositories, env }) {
+export function createPublicService({ repositories, env, publicCache }) {
   const { events, branches, registrations, gallery } = repositories;
+
+  async function loadConfigUncached() {
+    const [event, activeBranches] = await Promise.all([
+      events.getActive(),
+      branches.listActive(),
+    ]);
+    if (!event) {
+      throw new AppError(503, 'NO_ACTIVE_EVENT', 'No active event found.');
+    }
+    return {
+      ok: true,
+      event: {
+        id: event.id,
+        name: event.name,
+        event_date: event.event_date,
+        venue: event.venue,
+        pass_limit: event.pass_limit,
+        registration_open: event.registration_open,
+      },
+      branches: activeBranches,
+    };
+  }
+
+  async function loadGalleryUncached() {
+    const [items, event] = await Promise.all([gallery.listPublic(), events.getActive()]);
+    return {
+      ok: true,
+      items,
+      drive: {
+        upload_drive_url: event?.upload_drive_url ?? null,
+        main_drive_url: event?.main_drive_url ?? null,
+      },
+    };
+  }
 
   return {
     async health(authHeader) {
@@ -12,33 +46,22 @@ export function createPublicService({ repositories, env }) {
         }
       }
       try {
-        await repositories.ping();
+        const schema = await repositories.getSchemaStatus();
+        return {
+          ok: true,
+          schema_ok: Boolean(schema.schema_ok),
+          ts: new Date().toISOString(),
+        };
       } catch {
         throw new AppError(503, 'DB_ERROR', 'Database is temporarily unavailable.');
       }
-      return { ok: true, ts: new Date().toISOString() };
     },
 
     async getConfig() {
-      const [event, activeBranches] = await Promise.all([
-        events.getActive(),
-        branches.listActive(),
-      ]);
-      if (!event) {
-        throw new AppError(503, 'NO_ACTIVE_EVENT', 'No active event found.');
+      if (publicCache) {
+        return publicCache.getOrLoad('public:config', 30_000, loadConfigUncached);
       }
-      return {
-        ok: true,
-        event: {
-          id: event.id,
-          name: event.name,
-          event_date: event.event_date,
-          venue: event.venue,
-          pass_limit: event.pass_limit,
-          registration_open: event.registration_open,
-        },
-        branches: activeBranches,
-      };
+      return loadConfigUncached();
     },
 
     async register({ event_id: eventId, name, branch, roll_no: rollNo }) {
@@ -60,15 +83,10 @@ export function createPublicService({ repositories, env }) {
     },
 
     async listGallery() {
-      const [items, event] = await Promise.all([gallery.listPublic(), events.getActive()]);
-      return {
-        ok: true,
-        items,
-        drive: {
-          upload_drive_url: event?.upload_drive_url ?? null,
-          main_drive_url: event?.main_drive_url ?? null,
-        },
-      };
+      if (publicCache) {
+        return publicCache.getOrLoad('public:gallery', 30_000, loadGalleryUncached);
+      }
+      return loadGalleryUncached();
     },
   };
 }

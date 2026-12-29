@@ -86,8 +86,10 @@ async function main() {
       section: r.section ?? null,
       extra: r.extra && typeof r.extra === 'object' ? r.extra : {},
     }));
-    const { error } = await db.from('roll_master').insert(rolls);
-    if (error) throw new Error(`Roll master restore failed: ${error.message}`);
+    for (let i = 0; i < rolls.length; i += 500) {
+      const { error } = await db.from('roll_master').insert(rolls.slice(i, i + 500));
+      if (error) throw new Error(`Roll master restore failed: ${error.message}`);
+    }
   }
 
   if (backup.registrations.length > 0) {
@@ -105,8 +107,10 @@ async function main() {
       attended_at: r.attended_at ?? null,
       attended_by: r.attended_by ?? null,
     }));
-    const { error } = await db.from('registrations').insert(regs);
-    if (error) throw new Error(`Registrations restore failed: ${error.message}`);
+    for (let i = 0; i < regs.length; i += 500) {
+      const { error } = await db.from('registrations').insert(regs.slice(i, i + 500));
+      if (error) throw new Error(`Registrations restore failed: ${error.message}`);
+    }
   }
 
   if (backup.site_content?.content && typeof backup.site_content.content === 'object') {

@@ -44,6 +44,9 @@ export const pageQuery = z.object({
 export const studentsQuery = pageQuery.extend({
   type: z.enum(['registered', 'attended']).default('registered'),
 });
+export const rollMasterQuery = pageQuery.extend({
+  branch_id: id.optional(),
+});
 export const exportQuery = z.object({
   type: z.enum(['registered', 'attended']).default('registered'),
   format: z.enum(['docx', 'csv']).default('csv'),
@@ -73,15 +76,18 @@ export const approveBody = z.union([
 export const passLimitBody = z.object({ event_id: id, pass_limit: z.coerce.number().int().min(1) });
 export const resetPassBody = z.object({ roll_no: rollNo, event_id: id });
 
-// ── Roll master ─────────────────────────────────────────────
-const rollRow = z.object({ roll_no: rollNo, name: z.string().trim().max(120).optional().nullable() });
-export const rollMasterPostBody = z.union([
-  z.object({ rows: z.array(rollRow).min(1).max(2000), event_id: id }),
-  rollRow.extend({ event_id: id }),
-]);
+// ── Roll master (Bug 3: branch_id required; bulk uses branch import wizard) ──
+export const rollMasterPostBody = z.object({
+  roll_no: rollNo,
+  name: z.string().trim().max(120).optional().nullable(),
+  branch_id: id,
+  year: z.string().trim().max(20).optional().nullable(),
+  section: z.string().trim().max(20).optional().nullable(),
+  event_id: id.optional(),
+});
 export const rollMasterDeleteBody = z.union([
-  z.object({ all: z.literal(true), event_id: id, confirm: z.literal('DELETE ALL') }),
-  z.object({ roll_no: rollNo, event_id: id }),
+  z.object({ all: z.literal(true), event_id: id.optional(), confirm: z.literal('DELETE ALL') }),
+  z.object({ roll_no: rollNo, branch_id: id.optional(), event_id: id.optional() }),
 ]);
 
 // ── Gallery & Event Photo Drive (A4 / F5 / F6) ──────────────
@@ -146,14 +152,39 @@ export const branchImportRow = z.object({
   extra: z.record(z.string().max(80), extraCellValue).optional().default({}),
 });
 
+export const branchConflictPreviewBody = z.object({
+  event_id: id.optional(),
+  rolls: z.array(z.string().max(40)).max(5000).default([]),
+});
+
 export const branchImportBody = z
   .object({
     event_id: id.optional(),
     mode: z.enum(['merge', 'replace']).default('merge'),
+    import_id: z
+      .string()
+      .trim()
+      .min(8)
+      .max(80)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional(),
     force_move: z.boolean().optional().default(false),
     rows: z.array(branchImportRow).max(500, 'Each import batch may contain at most 500 rows'),
   })
-  .refine((b) => b.mode === 'replace' || b.rows.length >= 1, 'At least one row is required');
+  .refine(
+    (b) => b.mode === 'replace' || Boolean(b.import_id) || b.rows.length >= 1,
+    'At least one row is required',
+  );
+
+export const branchFinalizeBody = z.object({
+  event_id: id.optional(),
+  import_id: z
+    .string()
+    .trim()
+    .min(8)
+    .max(80)
+    .regex(/^[A-Za-z0-9_-]+$/),
+});
 
 export const branchStudentsDeleteBody = z.union([
   z.object({

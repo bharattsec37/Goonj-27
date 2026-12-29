@@ -12,11 +12,17 @@ const versionKeyForRole = (isSuper) => (isSuper ? 'super_pwd_version' : 'admin_p
 export function createAuthService({ repositories, env }) {
   const { admins, settings, audit, loginAttempts } = repositories;
   const secureCookies = env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const lastSeenTouchByAdmin = new Map();
+  const MARK_SEEN_THROTTLE_MS = 60_000;
+
+  function parseVersion(raw) {
+    const parsed = Number.parseInt(raw ?? '1', 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+  }
 
   async function currentVersion(isSuper) {
     const raw = await settings.get(versionKeyForRole(isSuper));
-    const parsed = Number.parseInt(raw ?? '1', 10);
-    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+    return parseVersion(raw);
   }
 
   return {
@@ -104,20 +110,32 @@ export function createAuthService({ repositories, env }) {
         throw unauthorized('Session expired. Please log in again.', { clearSession: true });
       }
 
-      const admin = await admins.findById(payload.id);
+      const claimedSuper = payload.role === 'super';
+      const [admin, versionRaw] = await Promise.all([
+        admins.findById(payload.id),
+        settings.get(versionKeyForRole(claimedSuper)),
+      ]);
       if (!admin || !admin.active) {
         throw unauthorized('Account inactive or not found.', { clearSession: true });
       }
 
       const expectedRole = admin.is_super ? 'super' : 'admin';
-      const expectedVersion = await currentVersion(admin.is_super);
+      const expectedVersion =
+        admin.is_super === claimedSuper
+          ? parseVersion(versionRaw)
+          : await currentVersion(admin.is_super);
       if (payload.role !== expectedRole || payload.pv !== expectedVersion) {
         throw unauthorized('Session invalidated by a credential update. Please log in again.', {
           clearSession: true,
         });
       }
 
-      admins.markSeen(admin.id).catch(() => {});
+      const now = Date.now();
+      const lastTouched = lastSeenTouchByAdmin.get(admin.id) ?? 0;
+      if (now - lastTouched >= MARK_SEEN_THROTTLE_MS) {
+        lastSeenTouchByAdmin.set(admin.id, now);
+        admins.markSeen(admin.id).catch(() => {});
+      }
       return admin;
     },
 

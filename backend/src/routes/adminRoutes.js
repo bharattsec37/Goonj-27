@@ -3,6 +3,8 @@ import { AppError, forbidden } from '../lib/errors.js';
 import {
   adminsPostBody,
   approveBody,
+  branchConflictPreviewBody,
+  branchFinalizeBody,
   branchIdParam,
   branchImportBody,
   branchPatchBody,
@@ -27,6 +29,7 @@ import {
   resetPassBody,
   rollMasterDeleteBody,
   rollMasterPostBody,
+  rollMasterQuery,
   scanBody,
   setActiveBody,
   siteContentPutBody,
@@ -156,7 +159,7 @@ export function createAdminRoutes(services) {
 
   router
     .route('/roll-master')
-    .get(requireAdmin, validate({ query: pageQuery }), async (req, res) => {
+    .get(requireAdmin, validate({ query: rollMasterQuery }), async (req, res) => {
       res.status(200).json(await services.qr.listRollMaster(req.valid.query));
     })
     .post(requireAdmin, validate({ body: rollMasterPostBody }), async (req, res) => {
@@ -301,6 +304,22 @@ export function createAdminRoutes(services) {
     .all(methodNotAllowed);
 
   router
+    .route('/branches/:branchId/preview-conflicts')
+    .post(
+      requireAdmin,
+      validate({ params: branchIdParam, body: branchConflictPreviewBody }),
+      async (req, res) => {
+        res.status(200).json(
+          await services.branchRolls.previewConflicts(
+            req.valid.params.branchId,
+            req.valid.body,
+          ),
+        );
+      },
+    )
+    .all(methodNotAllowed);
+
+  router
     .route('/branches/:branchId/import')
     .post(
       requireAdmin,
@@ -308,6 +327,24 @@ export function createAdminRoutes(services) {
       async (req, res) => {
         res.status(200).json(
           await services.branchRolls.importBatch(
+            req.admin,
+            req.valid.params.branchId,
+            req.valid.body,
+          ),
+        );
+      },
+    )
+    .all(methodNotAllowed);
+
+  router
+    .route('/branches/:branchId/import/finalize')
+    .post(
+      requireAdmin,
+      requireSuper,
+      validate({ params: branchIdParam, body: branchFinalizeBody }),
+      async (req, res) => {
+        res.status(200).json(
+          await services.branchRolls.finalizeReplace(
             req.admin,
             req.valid.params.branchId,
             req.valid.body,

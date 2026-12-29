@@ -7,7 +7,7 @@ Replace physical passes. Students register in an installable PWA and get a QR pa
 ## Non-negotiables
 
 1. Simple, old-school, boring UX. Big buttons, plain English labels, no animations, no fancy UI libraries. Anyone should operate it without training.
-2. 400-500 students at the same time must stay smooth. No crash, no lag.
+2. 400-500 students at the same time must stay smooth. No crash, no lag. Performance targets against Mumbai (`ap-south-1`): p95 < 500 ms for admin list/stats endpoints, p95 < 300 ms for public endpoints, and <= 3 sequential DB round-trips per endpoint (dashboard checklist and branch stats use single aggregate RPCs / parallel queries; dev mode emits `Server-Timing` and DB call counts).
 3. Everything must run on FREE tiers only: Vercel Hobby, Supabase Free, GitHub. No paid service. No paid API.
 4. PWA budget: student app-shell precache <= 3 MB; total installed cache <= 15 MB. Per-chunk budgets enforced at build time: main student JS <= 250 KB, admin lazy chunk <= 300 KB, photo-booth lazy chunk <= 120 KB, spreadsheet parser lazy chunk <= 150 KB. No heavy UI or chart libraries (SVG/CSS charts only). System font stack only.
 5. Reliability over features. Every write validated on the server, atomic, idempotent.
@@ -59,7 +59,7 @@ S3 Audience tab: active announcements (if any), venue summary, and the registrat
 S4 On submit the server validates and returns a status:
    - `confirmed` -> show QR pass (event name, student name, roll no., branch, big styled QR).
    - `waiting` -> "Limit reached. Your request is sent to the committee for approval." Re-checks status on open and every ~45 s (random jitter) ONLY while visible.
-   - errors -> `ROLL_NOT_FOUND`, `ROLL_BRANCH_MISMATCH` ("Roll number does not belong to the selected branch. Check your branch or contact the committee."), `ALREADY_REGISTERED` (offer "Get my pass back"), `REGISTRATION_CLOSED`, `INVALID_BRANCH`, validation errors. Separate offline vs. server vs. business errors; never lose typed form data; never show raw DB errors.
+   - errors -> `ROLL_NOT_FOUND`, `ROLL_BRANCH_MISMATCH` ("Roll number does not belong to the selected branch. Check your branch or contact the committee."), `ALREADY_REGISTERED` (offer "Get my pass back"), `REGISTRATION_CLOSED`, `INVALID_BRANCH`, `DATABASE_SCHEMA_OUTDATED` (503 with migration hint), validation errors. Separate offline vs. server vs. business errors; every error banner displays the friendly text plus `Code` and `Ref` (`requestId`) in small monospace text; backend logs full internal error with `reqId` and never sends internals to the client; never lose typed form data.
 
 S5 Pass persistence & Responsive Geometry: save `{token,name,roll,branch,branch_id,status,eventName}` in `localStorage` AND render the QR client-side so the pass shows OFFLINE. Responsive layout across 320px–768px, landscape, 200% OS font scale, 60-character names, long branch names, and iOS safe-area insets (`min-width: 0`, `overflow-wrap: anywhere`, CSS `clamp()` QR sizing with high-DPI canvas, zero horizontal scroll on `/pass`, waiting, and `/recover`). "Get my pass back" restores via Roll no. + Name matched against `roll_master`.
 
@@ -69,8 +69,8 @@ S6 Gallery tab & Event Photo Drive:
 
 S7 Photo Booth (lazy route `/booth`, linked from a "Photo Booth" card on `/pass`):
    - Capture with device camera (front/back switch, mirrored preview on front camera, permission-denied help, stops camera tracks immediately on route leave or page background) OR pick an image from device storage (handles EXIF orientation, downscales inputs > 2048 px, revokes object URLs).
-   - Choose an active frame overlay (`GET /api/frames`, thumbnails shown first, full 1080×1350 transparent WebP/PNG fetched only on selection with `crossOrigin="anonymous"`, plus **"No frame"** option; works even when zero frames are configured, and works offline once frames are cached).
-   - Touch/mouse pan and zoom on a fixed 4:5 composition canvas (`1080×1350`), live preview, **"Save photo"** exports JPEG (`quality = 0.92`) via Web Share API (`navigator.share({ files })`) where supported, else `<a download>` + iOS save-to-Photos tip. Student photos are **never** uploaded to or stored on any server.
+   - Choose an active frame overlay (`GET /api/frames`, `200×356` thumbnails shown first, full `1080×1920` transparent WebP/PNG fetched only on selection with `crossOrigin="anonymous"`, plus **"No frame"** option; works even when zero frames are configured, and works offline once frames are cached).
+   - Touch/mouse pan and zoom on a fixed **9:16** story composition canvas (`1080×1920`) whose preview uses CSS `aspect-ratio: 9 / 16` and `max-height: ~70dvh` (so Save is reachable without scrolling), **"Save photo"** exports JPEG (`quality = 0.92`, `1080×1920`) via Web Share API (`navigator.share({ files })`) where supported, else `<a download>` + iOS save-to-Photos tip. Student photos are **never** uploaded to or stored on any server.
 
 S8 Announcements: active announcements whose optional `[startsAt, endsAt]` window includes the current time (pinned items first) render as clean plain-text banners on `/landing` and `/home`.
 
@@ -80,17 +80,18 @@ Rounded dots, rounded 7×7 corner finder eyes, dark navy (`#1b2a4a`) on white, 4
 
 ## Admin features (route `/admin`, lazy chunk)
 
-A0 Login & Dashboard: Admin ID + role Password -> 12h signed `httpOnly` cookie. Header shows `"Logged in as <Name>"`. Dashboard shows:
+A0 Login, Schema Banner & Dashboard: Admin ID + role Password -> 12h signed `httpOnly` cookie. Header shows `"Logged in as <Name>"`. When `schema_status()` reports missing migrations, Dashboard displays an alert banner `"Database is behind: run migration 00X"` (`GET /api/health` also exposes boolean `schema_ok` with zero secrets, and `npm run db:check` prints `OK` / `MISSING` per migration file). Dashboard shows:
    - **Setup Checklist card** (green/red per item): (1) Event details configured, (2) Active branches added, (3) Roll data uploaded (total + per-branch count summary), (4) Pass limit set, (5) Homepage published, (6) At least one active photo frame, (7) Event Photo Drive links (marked Optional), (8) Registration open.
    - Counters: Registered, Passes issued, Waiting, Attended, Limit; Registration Open/Close toggle; Edit event details (Super); Start new event (Super); Download backup.
 
 A1 "Admin access": list admins (ID, Name, Role, Active, Online-now, Last login); Super Admin adds/deactivates regular admins and rotates common Admin password or Super Admin password independently.
 
 A2 "Students data" & Branch Charts:
-   - Dependency-free accessible **SVG/CSS grouped bar chart** (Registered vs. Attended per branch, sorted by registered descending, exact counts + attendance % labels, colour-blind-safe palette + pattern/labels, `aria-label`s, **"Show as table"** toggle, responsive down to 360 px, auto-refreshes every 30 s ONLY while tab is visible + manual Refresh button + "Last updated" timestamp, backed by `GET /api/admin/stats/branches`).
-   - Searchable paged Registered & Attended tables + `.csv` and `.docx` exports (showing branch name from `branches`).
+   - Chart and student table load independently so an error in one never blocks the other; zero-data states show a clear empty message.
+   - Dependency-free accessible **SVG/CSS grouped bar chart** (Registered vs. Attended per branch, sorted by registered descending, exact counts + attendance % labels, colour-blind-safe palette + pattern/labels, `aria-label`s, **"Show as table"** toggle, responsive down to 360 px, auto-refreshes every 30 s ONLY while tab is visible and pauses polling on error + manual Refresh button + "Last updated" timestamp, backed by `GET /api/admin/stats/branches`).
+   - Searchable (300 ms debounced) paged Registered & Attended tables + `.csv` and `.docx` exports (showing branch name from `branches`).
 
-A3 "QR data": Pass limit increase (Super Admin), Waiting list single/bulk approval, Roll Master global search & single-pass reset.
+A3 "QR data": Pass limit increase (Super Admin), Waiting list single/bulk approval, Roll Master table with `Branch` column + branch filter + search, single-roll add/delete with required branch dropdown, unified `.csv`/`.xlsx` Roll Master bulk upload (reusing the exact `Branches` parser, column mapper, preview, and batched import wizard with a branch selector — nothing creates `roll_master` rows without a `branch_id`), and single-pass reset.
 
 A4 "Add" (Gallery photos): client-side WebP compression (400 px thumb + 1280 px full, <= 200 KB), toggle **"Show on homepage"** per photo, delete photo. Generic Drive link creation removed (superseded by A10 Photo Drive); any pre-existing legacy `kind='link'` rows are displayed once in a read-only "Deprecated legacy links" box so admins can copy them into Photo Drive without silent data loss.
 
@@ -103,9 +104,9 @@ A7 Event lifecycle (Super Admin): Edit active event details (`name, event_date, 
 A8 "Branches" & Branch-wise Student Data:
    - Single source of truth for branches (Super Admin: add, rename, reorder, activate/deactivate).
    - One card per branch showing `{ in_master, registered, attended }` counts and actions: **Upload CSV/XLSX**, **Download CSV template**, **View students** (paged/searchable list of `roll_no, name, year, section`), and **Delete branch data** (Super Admin, warns with count of already-registered students whose passes remain untouched).
-   - Browser upload wizard (on-demand `read-excel-file` chunk for `.xlsx` + built-in RFC-4180 parser for `.csv`): file select (<= 5,000 rows/file) -> header auto-detect & column mapping (`roll_no` and `name` required; `year` and `section` optional; remaining mapped/unmapped columns stored in server-only `extra` jsonb) -> client validation & preview (`valid`, `invalid` including scientific-notation `1.23E+11` detection, `duplicate-in-file`) -> batched server import (`<= 500` rows/request via transactional RPC in `merge` or Super-Admin `replace` mode) -> conflict report (`conflicts[]` for rolls belonging to another branch, never moved unless Super Admin explicitly confirms force-move) -> downloadable CSV result report.
+   - Browser upload wizard (on-demand `read-excel-file` chunk for `.xlsx` + built-in RFC-4180 parser for `.csv`): file select (<= 5,000 rows/file) -> header auto-detect & column mapping (`roll_no` and `name` required; `year` and `section` optional; remaining columns stored in server-only `extra` jsonb) -> client validation & preview (`valid`, `invalid` matching Excel's scientific-notation format `^\d+(\.\d+)?[eE]\+\d+$` such as `1.23E+11` while accepting valid rolls like `21E045`, `duplicate-in-file`) -> batched server import (`<= 500` rows/request with multi-batch progress bar and per-batch retry without duplicating earlier batches) -> session-finalized `replace` mode (`import_id` tagging + finalize step that removes untagged rows except registered rolls, reporting `kept_registered`) -> conflict report (`conflicts[]` for rolls belonging to another branch, never moved unless Super Admin checks the unchecked-by-default force-move option with affected-student warning) -> downloadable CSV result report, immediately refreshing branch cards, Dashboard, and chart counters.
 
-A9 "Photo frames" (Super Admin): manage up to 12 Photo Booth overlays: add, replace in-place (same `id`, increments `version`, cache-busted public URL), remove (typed confirmation), reorder, active/inactive toggle. Client validates PNG/WebP with alpha channel, exact 4:5 aspect ratio (tolerance ±1%), width >= 1080 px, converts in browser to `1080×1350` WebP (<= 250 KB) + `200×250` WebP thumbnail (<= 20 KB), uploads via signed URLs to `frames` bucket.
+A9 "Photo frames" (Super Admin): manage up to 12 Photo Booth overlays: add, replace in-place (same `id`, increments `version`, cache-busted public URL), remove (typed confirmation), reorder, active/inactive toggle, **"Show safe zone"** preview toggle (highlighting 250 px top & 250 px bottom Story/Status UI bars + 50 px side margins), and a **downloadable `1080×1920` template PNG**. Client validates PNG/WebP with alpha channel, **9:16** aspect ratio (tolerance ±1%, e.g. `1080×1918` passes and is resized to exact `1080×1920`), width >= 1080 px, converts in browser to `1080×1920` WebP (<= 350 KB, within 512 KB bucket limit) + `200×356` WebP thumbnail (<= 20 KB), uploads via signed URLs to `frames` bucket.
 
 A10 "Photo Drive" (all admins): configure `upload_drive_url` and `main_drive_url` on the active event (add, update, replace, clear), HTTPS-only allow-listed to `drive.google.com` and `docs.google.com`, with a **"Test link"** button and read-only view of any deprecated legacy Drive links from `gallery_items`.
 
@@ -119,7 +120,7 @@ events(id, name, event_date, venue, pass_limit int, registration_open bool, is_a
 
 branches(id, name UNIQUE, sort int, active bool)
 
-roll_master(event_id FK, roll_no, name null, branch_id FK branches(id) null, year text null, section text null, extra jsonb default '{}', PK(event_id, roll_no)) -- index (event_id, branch_id)
+roll_master(event_id FK, roll_no, name null, branch_id FK branches(id) not-null-for-new-rows, year text null, section text null, extra jsonb default '{}', import_id text null, PK(event_id, roll_no)) -- indexes (event_id, branch_id), (event_id, branch_id, roll_no)
 
 registrations(id uuid PK, event_id FK, name, branch text, branch_id FK branches(id) null, roll_no, pass_token UNIQUE, status ('confirmed'|'waiting'), created_at, approved_by null, approved_at null, attended_at null, attended_by null, UNIQUE(event_id, roll_no)) -- indexes (pass_token), (event_id, status, created_at), (event_id, attended_at), (event_id, branch_id)
 
@@ -151,7 +152,7 @@ Storage buckets:
 
 R1–R10 unchanged in spirit, with R2 & R10 extended by R11–R16 below:
 
-R1 `roll_no` normalized everywhere: trim, remove inner spaces, UPPERCASE (`^[A-Z0-9]{3,12}$`). Scientific-notation strings (e.g. `1.23E+11`) are rejected at import time with a clear message.
+R1 `roll_no` normalized everywhere: trim, remove inner spaces, UPPERCASE (`^[A-Z0-9]{3,12}$`). Excel scientific-notation strings (`^\d+(\.\d+)?[eE]\+\d+$`, e.g. `1.23E+11`) are rejected at import time in both browser and SQL while valid alphanumeric rolls like `21E045` are accepted.
 
 R2 `register_student` is ONE atomic Postgres RPC: check `registration_open` -> validate branch is active in `branches` -> check roll exists in `roll_master` else `ROLL_NOT_FOUND` -> check `roll_master.branch_id` matches chosen branch (when `roll_master.branch_id` is set) else `ROLL_BRANCH_MISMATCH` -> check not already registered else `ALREADY_REGISTERED` -> lock event row (`FOR UPDATE`) -> count confirmed -> `'confirmed'` if `< pass_limit` else `'waiting'` -> insert copying `branch_id` and canonical branch name with 128-bit random `pass_token`.
 
@@ -159,7 +160,7 @@ R3 QR content = `"GOONJ:" + pass_token`. NEVER the roll number.
 
 R4 Admin approve of waiting student = status `confirmed` (override limit), logged.
 
-R5 `mark_attended` is atomic (`UPDATE ... WHERE pass_token = p_token AND status = 'confirmed' AND attended_at IS NULL`).
+R5 `mark_attended` is atomic (`UPDATE ... WHERE pass_token = p_token AND status = 'confirmed' AND attended_at IS NULL`) and writes **exactly one** `MARK_ATTENDED` audit row (in the RPC only, never duplicated in Express).
 
 R6 `recover_pass(roll, name)`: case/whitespace-insensitive name match against `roll_master`, max 5 wrong attempts per roll per 15 min.
 
@@ -173,7 +174,7 @@ R10 Role permissions follow the Permission Matrix above.
 
 R11 Single source of truth for branches: `branches` is the authoritative table. `roll_master.branch_id` and `registrations.branch_id` reference `branches(id)`. `roll_master.extra` JSONB is strictly server/admin-only and must NEVER be returned by any public endpoint.
 
-R12 Branch batch import (`import_branch_rolls` RPC, <= 500 rows/call): transactional per batch. If an imported roll already exists in `roll_master` for the same event under a *different* `branch_id`, it is reported in `conflicts[]` and NEVER moved silently (only a Super Admin passing explicit force-move may reassign it, which also updates any matching registration's `branch_id` and `branch` text). `replace` or branch-data deletion never deletes or invalidates rows in `registrations`, and the UI/API reports how many already-registered students belong to that branch beforehand.
+R12 Branch batch import (`import_branch_rolls` + `finalize_branch_import` RPCs, <= 500 rows/call): transactional per batch, requiring a valid `branch_id`. Conflicting rolls under another branch are reported in `conflicts[]` and NEVER moved silently (only a Super Admin passing explicit `force_move = true` may reassign them, updating matching registrations). `replace` mode operates as one import session (`import_id`): each batch merges and tags rows with `import_id`, and `finalize_branch_import` removes untagged rows of that branch **except** rows that have a matching registration in `registrations` (preserving `roll_master.name` for `recover_pass` and returning `kept_registered`); an abandoned session destroys nothing. `clear_branch_rolls` likewise preserves registered `roll_master` rows and reports `kept_registered`.
 
 R13 Branch statistics (`get_branch_stats` RPC): computed in one aggregate query; sums across branches (plus any legacy unassigned bucket) must equal Dashboard event counters (`registered`, `confirmed`, `waiting`, `attended`).
 

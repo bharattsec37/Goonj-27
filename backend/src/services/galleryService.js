@@ -1,6 +1,6 @@
 import { notFound } from '../lib/errors.js';
 
-export function createGalleryService({ repositories }) {
+export function createGalleryService({ repositories, publicCache }) {
   const { gallery, audit } = repositories;
 
   return {
@@ -33,6 +33,7 @@ export function createGalleryService({ repositories }) {
       });
 
       await audit.append(admin, 'ADD_GALLERY_PHOTO', { id: row.id, title: body.title });
+      publicCache?.clear();
       return {
         ok: true,
         id: row.id,
@@ -54,6 +55,7 @@ export function createGalleryService({ repositories }) {
         title: item.title,
         show_on_homepage: showOnHomepage,
       });
+      publicCache?.clear();
       return { ok: true, id, show_on_homepage: showOnHomepage };
     },
 
@@ -77,6 +79,7 @@ export function createGalleryService({ repositories }) {
         kind: item.kind,
         title: item.title,
       });
+      publicCache?.clear();
       return { ok: true };
     },
   };
