@@ -13,7 +13,7 @@ Plain-English operating procedures for the committee before, during, and after t
    - **Branches & Student Roll Data:** Open **🌿 Branches** → add/rename/reorder active branches → click **⬆ Upload** on each branch card to import that branch's `.csv` or `.xlsx` list (never commit real student files to Git). Format Excel roll columns as **Text** so leading zeros stay intact and scientific notation (`1.23E+11`) does not occur.
    - **Pass limit:** Open **🔑 QR data → Limit & waiting** → set your confirmed venue capacity `N`.
    - **Homepage:** Open **🏠 Homepage** → enter hero title/subtitle, schedule timeline, venue/map URL, announcements, and highlight photos → check **👁 Live preview** → click **Save & Publish** (CDN cache updates public visitors within ~60 seconds).
-   - **Photo Booth frames:** Open **🎞 Photo frames** → upload 1–12 transparent `4:5` (`1080×1350`) PNG/WebP overlays.
+   - **Photo Booth frames:** Open **🎞 Photo frames** → download the `1080×1920` safe-zone template PNG (keeps logos/text out of the top/bottom `250 px` Instagram/WhatsApp Story UI bars and `50 px` side margins) → upload 1–12 transparent `9:16` (`1080×1920` ±1%) PNG/WebP overlays and verify with **Show safe zone**.
    - **Event Photo Drive (optional pre-event):** Open **📁 Photo Drive** → set the Student Upload folder URL and Official Photos (Viewer-only) folder URL → click **Test link ↗** on each. Unset links safely render a disabled **Coming Soon** card.
 4. Open **👥 Admin access**:
    - Add an individual Regular Admin ID + Name for each gate committee member.
@@ -39,8 +39,8 @@ Plain-English operating procedures for the committee before, during, and after t
 
 ## 3. Free-Tier Bandwidth Impact Note (Photo Booth & Homepage CDN)
 
-- **Student photos use 0 bytes of server bandwidth and 0 bytes of database/storage:** Photo Booth camera capture, EXIF file decoding, pan/zoom, frame compositing (`1080×1350`), and JPEG export (`q = 0.92`) run **100% client-side on the student's phone**.
-- **Photo Booth frame overlays:** Each frame thumbnail is `≤ 20 KB` WebP and each full `1080×1350` frame is `≤ 250 KB` WebP (fetched only when selected, then cached in Workbox `frames-images` `CacheFirst`, `maxEntries: 30`). Even if 500 students each load all 12 thumbnails (`240 KB`) plus 2 full frames (`500 KB`), total Supabase Storage egress is `~370 MB` — under **4%** of the Supabase Free monthly egress quota (`5 GB` cached + `5 GB` uncached).
+- **Student photos use 0 bytes of server bandwidth and 0 bytes of database/storage:** Photo Booth camera capture, EXIF file decoding, pan/zoom, frame compositing (`1080×1920`, `9:16`), and JPEG export (`q = 0.92`) run **100% client-side on the student's phone**.
+- **Photo Booth frame overlays (500 students):** Thumbnails (`200×356`, `≤ 20 KB` WebP) load first in the frame strip; a full `1080×1920` frame (`≤ 350 KB` WebP; bucket hard-capped at `512 KB`) is fetched **only when selected**, then cached locally by Workbox (`frames-images` `CacheFirst`, `maxEntries: 30`). Even if all 500 students browse 12 thumbnails (`12 × 20 KB = 240 KB`) and select 2 different full frames (`2 × 350 KB = 700 KB`), total egress is `500 × 0.94 MB ≈ 470 MB` (`~295 MB` if selecting 1 frame) — under **5%** of the Supabase Free monthly egress quota (`5 GB` cached + `5 GB` uncached).
 - **Homepage & Frames APIs:** `GET /api/public/site` (`s-maxage=30, stale-while-revalidate=300`) and `GET /api/frames` (`s-maxage=60, stale-while-revalidate=300`) are absorbed by Vercel's edge CDN so 500 simultaneous visitors do not hit Postgres directly.
 
 ---
@@ -67,16 +67,16 @@ Free Supabase projects pause after 7 consecutive days of database inactivity if 
 
 ## 6. Numbered Manual Phone Test List (Requires Physical Devices)
 
-Automated unit, SQL, HTTP, and Playwright suites cover desktop/mobile viewports (`320–768 px`, landscape, `200%` font scale), fake-camera `1080×1350` Photo Booth export, `.xlsx` branch uploads, and offline Service Worker reloads. Run these 12 physical-device checks once before opening registration:
+Automated unit, SQL, HTTP, and Playwright suites cover desktop/mobile viewports (`320–768 px`, landscape, `200%` font scale), fake-camera `1080×1920` (`9:16`) Photo Booth export, `.xlsx` branch uploads, and offline Service Worker reloads. Run these 12 physical-device checks once before opening registration:
 
 1. **Android Chrome PWA install:** Open `https://<deploy>.vercel.app` on Android Chrome → tap **Add Goonj Pass to Home Screen** → launch from home screen → confirm standalone `/home` launch.
 2. **iOS Safari Add-to-Home-Screen:** Open on iPhone Safari → follow 3-step `Share → Add to Home Screen` instructions → launch home-screen icon → confirm standalone `/home` launch and safe-area notch padding.
 3. **In-app browser warning:** Open the link inside WhatsApp or Instagram → confirm the amber **"Open this page in Chrome or Safari"** warning appears.
 4. **Offline pass & Landing survival:** View `/landing` and `/pass` on a phone → enable **Airplane Mode** → close and reopen the app → confirm both `/landing` (cached `/api/public/site`) and `/pass` (QR code) render offline.
 5. **iPhone installed PWA Photo Booth camera:** From `/pass` in the installed iOS PWA, tap **Open Photo Booth** → tap **Open Camera** → confirm front camera is mirrored, tap **Flip** to test rear camera, capture, pan/zoom with two fingers, and confirm camera indicator dot turns off immediately after capture or leaving `/booth`.
-6. **Web Share API save to Photos:** In `/booth` on iPhone Safari/PWA and Android Chrome, tap **Save photo** → confirm native Share sheet opens allowing **Save Image** to Photos (`1080×1350` JPEG), and confirm iOS tap-and-hold preview works as fallback.
+6. **Web Share API save to Photos:** In `/booth` on iPhone Safari/PWA and Android Chrome, tap **Save photo** → confirm native Share sheet opens allowing **Save Image** to Photos (`1080×1920` `9:16` JPEG), and confirm iOS tap-and-hold preview works as fallback.
 7. **Low-end Android memory check:** On a budget Android phone (≤ 4 GB RAM), pick a full-resolution 12–48 MP camera photo from the device gallery in `/booth` → confirm downscaling (`≤ 2048 px`) keeps pan/zoom smooth without tab crash.
-8. **Offline Photo Booth with cached frame:** Load `/booth` online and select an event frame once → enable **Airplane Mode** → capture/pick a new photo and apply that cached frame → confirm `Save photo` exports an untainted `1080×1350` JPEG offline.
+8. **Offline Photo Booth with cached frame:** Load `/booth` online and select an event frame once → enable **Airplane Mode** → capture/pick a new photo and apply that cached frame → confirm `Save photo` exports an untainted `1080×1920` JPEG offline.
 9. **Real Google Drive links:** On a student phone not signed into the committee Google account, open the **Gallery** tab → tap **Official event photos** (confirm view/download only, no delete option) and **Upload your event photos** (confirm upload access matches your Workspace Contributor / Drive setup).
 10. **Physical rear-camera QR scan:** Open `/admin` → **Approve** on Phone A and display a student's `/pass` QR on Phone B at ~25% brightness → confirm decode in `< 1 s` and verify Name, Branch, Year/Section, and Roll appear on the card.
 11. **Torch toggle:** Inside **Approve** on an Android gate phone, tap **🔦 On / Off** and confirm the rear flashlight toggles.

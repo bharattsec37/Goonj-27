@@ -207,21 +207,75 @@ describe('SPEC Permission Matrix, CDN Cache Headers & Feature Contracts (F1–F6
     expect(statsRes.data.totals.attended).toBe(dashRes.data.counters.attended);
     expect(statsRes.data.totals.limit).toBe(dashRes.data.counters.limit);
 
-    // Super Admin CAN replace branch data while preserving already-registered student's pass
-    const superReplace = await call('POST', '/api/admin/branches/1/import', {
+    // Super Admin CAN run a multi-batch session replace while preserving already-registered student's pass AND master row
+    // 1) Abandoned session (not finalized) destroys nothing:
+    const abandonedBatch = await call('POST', '/api/admin/branches/1/import', {
       cookie: superCookie,
       body: {
         mode: 'replace',
+        import_id: 'imp_abandoned_session_01',
+        rows: [{ roll_no: '21E045', name: 'Alphanumeric Roll Student' }],
+      },
+    });
+    expect(abandonedBatch.status).toBe(200);
+    expect(abandonedBatch.data.added).toBe(1);
+    const listBeforeFinalize = await call('GET', '/api/admin/branches/1/students', {
+      cookie: superCookie,
+    });
+    expect(listBeforeFinalize.data.rows.map((r) => r.roll_no)).toContain('123456'); // untouched!
+
+    // 2) Full session replace finalized once: removes unregistered old rows, keeps registered CS9001 in roll_master so recover_pass still works!
+    const sessionReplaceId = 'imp_session_finalized_02';
+    const superReplaceBatch = await call('POST', '/api/admin/branches/1/import', {
+      cookie: superCookie,
+      body: {
+        mode: 'replace',
+        import_id: sessionReplaceId,
         rows: [{ roll_no: 'CS9999', name: 'Replacement Master Student' }],
       },
     });
-    expect(superReplace.status).toBe(200);
-    expect(superReplace.data.affected_registrations).toBe(1);
+    expect(superReplaceBatch.status).toBe(200);
+
+    const finalized = await call('POST', '/api/admin/branches/1/import/finalize', {
+      cookie: superCookie,
+      body: { import_id: sessionReplaceId },
+    });
+    expect(finalized.status).toBe(200);
+    expect(finalized.data.kept_registered).toBe(1); // CS9001 kept!
+
     const stillValidPass = await call('POST', '/api/status', {
       body: { token: okReg.data.pass_token },
     });
     expect(stillValidPass.status).toBe(200);
     expect(stillValidPass.data.status).toBe('confirmed');
+
+    // Recover pass for CS9001 STILL succeeds after replace because registered master row was preserved!
+    const recoverAfterReplace = await call('POST', '/api/recover', {
+      body: { event_id: 1, roll_no: 'CS9001', name: 'Synthetic Student A' },
+    });
+    expect(recoverAfterReplace.status).toBe(200);
+    expect(recoverAfterReplace.data.pass_token).toBe(okReg.data.pass_token);
+
+    // Bug 3: Roll Master rejects creating rows without a branch_id and filters by branch_id
+    const missingBranchRoll = await call('POST', '/api/admin/roll-master', {
+      cookie: regCookie,
+      body: { roll_no: 'NOBR01', name: 'Missing Branch' },
+    });
+    expect(missingBranchRoll.status).toBe(422);
+    expect(missingBranchRoll.data.requestId).toBeTruthy();
+
+    const addBranchedRoll = await call('POST', '/api/admin/roll-master', {
+      cookie: regCookie,
+      body: { roll_no: 'ME21E09', name: 'Mechanical Student', branch_id: 3 },
+    });
+    expect(addBranchedRoll.status).toBe(201);
+
+    const filteredRm = await call('GET', '/api/admin/roll-master?branch_id=3', {
+      cookie: regCookie,
+    });
+    expect(filteredRm.status).toBe(200);
+    expect(filteredRm.data.rows.every((r) => r.branch_id === 3)).toBe(true);
+    expect(filteredRm.data.rows.map((r) => r.roll_no)).toContain('ME21E09');
 
     // ── F4: Photo Frames — Regular Admin gets 403 on ALL verbs; Super Admin manages frames (max 12, replace bumps version) ──
     for (const reqPromise of [

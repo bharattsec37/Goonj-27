@@ -108,25 +108,66 @@ export function createFakeRepositoriesForContractTestsOnly({
   return {
     async ping() {},
 
-    async getSetupSignals(eventId) {
+    async getSchemaStatus() {
+      return {
+        ok: true,
+        schema_ok: true,
+        missing: [],
+        migrations: [
+          { id: '001', file: '001_init.sql', ok: true },
+          { id: '002', file: '002_security_and_storage.sql', ok: true },
+          { id: '003', file: '003_hardening_and_features.sql', ok: true },
+          { id: '004', file: '004_table_grants.sql', ok: true },
+          { id: '005', file: '005_branch_student_data.sql', ok: true },
+          { id: '006', file: '006_photo_frames.sql', ok: true },
+          { id: '007', file: '007_event_photo_drive.sql', ok: true },
+          { id: '008', file: '008_site_content.sql', ok: true },
+          { id: '009', file: '009_schema_status_and_import_sessions.sql', ok: true },
+        ],
+      };
+    },
+
+    async getAdminDashboard() {
+      const ev = events.find((e) => e.is_active) ?? null;
+      if (!ev) return { ok: false, code: 'NO_ACTIVE_EVENT', message: 'No active event found.' };
+      const regRows = registrations.filter((r) => r.event_id === ev.id);
       const activeBranches = branches
         .filter((b) => b.active)
         .sort((a, b) => a.sort - b.sort)
         .map((b) => ({
           id: b.id,
           name: b.name,
-          roll_count: rollMaster.filter(
-            (r) => r.event_id === Number(eventId) && r.branch_id === b.id,
-          ).length,
+          roll_count: rollMaster.filter((r) => r.event_id === ev.id && r.branch_id === b.id).length,
         }));
-      const totalRolls = rollMaster.filter((r) => r.event_id === Number(eventId)).length;
+      const totalRolls = rollMaster.filter((r) => r.event_id === ev.id).length;
       const assigned = activeBranches.reduce((sum, b) => sum + b.roll_count, 0);
       return {
-        activeBranches,
-        totalRolls,
-        unassignedRolls: Math.max(0, totalRolls - assigned),
-        homepagePublished: siteContentByEvent.has(Number(eventId)),
-        activeFrames: photoFrames.filter((f) => f.active).length,
+        ok: true,
+        event: {
+          id: ev.id,
+          name: ev.name,
+          event_date: ev.event_date,
+          venue: ev.venue,
+          pass_limit: ev.pass_limit,
+          registration_open: ev.registration_open,
+          upload_drive_url: ev.upload_drive_url ?? null,
+          main_drive_url: ev.main_drive_url ?? null,
+        },
+        counters: {
+          registered: regRows.length,
+          confirmed: regRows.filter((r) => r.status === 'confirmed').length,
+          waiting: regRows.filter((r) => r.status === 'waiting').length,
+          attended: regRows.filter((r) => Boolean(r.attended_at)).length,
+          limit: ev.pass_limit,
+        },
+        signals: {
+          activeBranches,
+          totalRolls,
+          unassignedRolls: Math.max(0, totalRolls - assigned),
+          homepagePublished: siteContentByEvent.has(ev.id),
+          activeFrames: photoFrames.filter((f) => f.active).length,
+        },
+        schema: { schema_ok: true, missing: [] },
       };
     },
 
@@ -428,8 +469,11 @@ export function createFakeRepositoriesForContractTestsOnly({
     },
 
     rollMaster: {
-      async page({ eventId, q, from, to }) {
+      async page({ eventId, branchId, q, from, to }) {
         let rows = rollMaster.filter((r) => r.event_id === Number(eventId));
+        if (branchId !== undefined && branchId !== null) {
+          rows = rows.filter((r) => r.branch_id === Number(branchId));
+        }
         if (q) {
           const needle = q.toLowerCase();
           rows = rows.filter(
@@ -486,11 +530,16 @@ export function createFakeRepositoriesForContractTestsOnly({
         rollMaster.push(row);
         return true;
       },
-      async deleteOne(eventId, rollNo) {
+      async deleteOne(eventId, rollNo, branchId) {
         const idx = rollMaster.findIndex(
-          (r) => r.event_id === Number(eventId) && r.roll_no === rollNo,
+          (r) =>
+            r.event_id === Number(eventId) &&
+            r.roll_no === rollNo &&
+            (branchId == null || r.branch_id === Number(branchId)),
         );
-        if (idx >= 0) rollMaster.splice(idx, 1);
+        if (idx < 0) return 0;
+        rollMaster.splice(idx, 1);
+        return 1;
       },
       async deleteOneInBranch(eventId, branchId, rollNo) {
         const idx = rollMaster.findIndex(
@@ -504,11 +553,49 @@ export function createFakeRepositoriesForContractTestsOnly({
         return 1;
       },
       async deleteAll(eventId) {
-        const before = rollMaster.length;
+        const evId = Number(eventId);
+        const regRolls = new Set(
+          registrations.filter((r) => r.event_id === evId).map((r) => r.roll_no),
+        );
+        let deleted = 0;
+        let keptRegistered = 0;
         for (let i = rollMaster.length - 1; i >= 0; i -= 1) {
-          if (rollMaster[i].event_id === Number(eventId)) rollMaster.splice(i, 1);
+          if (rollMaster[i].event_id === evId) {
+            if (regRolls.has(rollMaster[i].roll_no)) {
+              keptRegistered += 1;
+            } else {
+              rollMaster.splice(i, 1);
+              deleted += 1;
+            }
+          }
         }
-        return before - rollMaster.length;
+        return { deleted, kept_registered: keptRegistered };
+      },
+      async previewBranchConflicts({ eventId, branchId, rolls }) {
+        const evId = Number(eventId);
+        const brId = Number(branchId);
+        const rollSet = new Set((rolls ?? []).map((r) => normalizeRoll(r)));
+        const conflicting = rollMaster.filter(
+          (rm) =>
+            rm.event_id === evId &&
+            rm.branch_id != null &&
+            rm.branch_id !== brId &&
+            rollSet.has(rm.roll_no),
+        );
+        const conflictRegs = conflicting.filter((rm) =>
+          registrations.some((r) => r.event_id === evId && r.roll_no === rm.roll_no),
+        ).length;
+        return {
+          ok: true,
+          conflict_rolls: conflicting.length,
+          conflict_registrations: conflictRegs,
+          branch_in_master: rollMaster.filter(
+            (rm) => rm.event_id === evId && rm.branch_id === brId,
+          ).length,
+          branch_registered: registrations.filter(
+            (r) => r.event_id === evId && r.branch_id === brId,
+          ).length,
+        };
       },
       async importBranchRolls({ eventId, branchId, mode, rows, forceMove, admin }) {
         const evId = Number(eventId);
@@ -516,31 +603,37 @@ export function createFakeRepositoriesForContractTestsOnly({
         const targetBranch = branches.find((b) => b.id === brId);
         if (!targetBranch) return { ok: false, code: 'NOT_FOUND', message: 'Branch not found.' };
 
+        const importId = mode.startsWith('replace_batch:') ? mode.slice(14) : null;
+        const isSingleReplace = mode === 'replace';
+
         let added = 0;
         let updated = 0;
         let unchanged = 0;
         let removed = 0;
-        let affectedRegs = 0;
+        let keptRegistered = 0;
         const conflicts = [];
         const invalid = [];
 
-        if (mode === 'replace') {
+        if (isSingleReplace) {
           const incoming = new Set(
             rows
-              .map((r) => normalizeRoll(r.roll_no))
+              .map((r) => String(r.roll_no ?? '').trim())
+              .filter((raw) => !/^[+-]?\d+(\.\d+)?e\+\d+$/i.test(raw))
+              .map((raw) => normalizeRoll(raw))
               .filter((r) => /^[A-Z0-9]{3,12}$/.test(r)),
           );
-          affectedRegs = registrations.filter(
-            (reg) => reg.event_id === evId && reg.branch_id === brId && !incoming.has(reg.roll_no),
-          ).length;
+          const regRolls = new Set(
+            registrations.filter((reg) => reg.event_id === evId).map((reg) => reg.roll_no),
+          );
           for (let i = rollMaster.length - 1; i >= 0; i -= 1) {
-            if (
-              rollMaster[i].event_id === evId &&
-              rollMaster[i].branch_id === brId &&
-              !incoming.has(rollMaster[i].roll_no)
-            ) {
-              rollMaster.splice(i, 1);
-              removed += 1;
+            const rm = rollMaster[i];
+            if (rm.event_id === evId && rm.branch_id === brId && !incoming.has(rm.roll_no)) {
+              if (regRolls.has(rm.roll_no)) {
+                keptRegistered += 1;
+              } else {
+                rollMaster.splice(i, 1);
+                removed += 1;
+              }
             }
           }
         }
@@ -552,7 +645,8 @@ export function createFakeRepositoriesForContractTestsOnly({
           const section = String(item.section ?? '').trim() || null;
           const extra = item.extra && typeof item.extra === 'object' ? item.extra : {};
 
-          if (/^\d+(\.\d+)?e[+-]?\d+$/i.test(rawRoll)) {
+          // Exact Excel scientific notation only (e.g. 1.23E+11); accepts 21E045
+          if (/^[+-]?\d+(\.\d+)?e\+\d+$/i.test(rawRoll)) {
             invalid.push({
               roll_no: rawRoll,
               reason: 'Scientific notation detected (format roll column as Text)',
@@ -585,11 +679,19 @@ export function createFakeRepositoriesForContractTestsOnly({
               year,
               section,
               extra,
+              import_id: importId,
             });
             added += 1;
           } else if (existing.branch_id != null && existing.branch_id !== brId) {
             if (forceMove) {
-              Object.assign(existing, { branch_id: brId, name, year, section, extra });
+              Object.assign(existing, {
+                branch_id: brId,
+                name,
+                year,
+                section,
+                extra,
+                ...(importId ? { import_id: importId } : {}),
+              });
               for (const reg of registrations) {
                 if (reg.event_id === evId && reg.roll_no === roll) {
                   reg.branch_id = brId;
@@ -612,9 +714,17 @@ export function createFakeRepositoriesForContractTestsOnly({
             (existing.section ?? null) === section &&
             JSON.stringify(existing.extra ?? {}) === JSON.stringify(extra)
           ) {
+            if (importId) existing.import_id = importId;
             unchanged += 1;
           } else {
-            Object.assign(existing, { branch_id: brId, name, year, section, extra });
+            Object.assign(existing, {
+              branch_id: brId,
+              name,
+              year,
+              section,
+              extra,
+              ...(importId ? { import_id: importId } : {}),
+            });
             updated += 1;
           }
         }
@@ -627,6 +737,7 @@ export function createFakeRepositoriesForContractTestsOnly({
           updated,
           unchanged,
           removed,
+          kept_registered: keptRegistered,
           conflicts: conflicts.length,
           invalid: invalid.length,
         });
@@ -637,31 +748,77 @@ export function createFakeRepositoriesForContractTestsOnly({
           updated,
           unchanged,
           removed,
-          affected_registrations: affectedRegs,
+          kept_registered: keptRegistered,
+          affected_registrations: keptRegistered,
           conflicts,
           invalid,
+        };
+      },
+      async finalizeBranchImport({ eventId, branchId, importId, admin }) {
+        const evId = Number(eventId);
+        const brId = Number(branchId);
+        const regRolls = new Set(
+          registrations.filter((r) => r.event_id === evId).map((r) => r.roll_no),
+        );
+        let removed = 0;
+        let keptRegistered = 0;
+        for (let i = rollMaster.length - 1; i >= 0; i -= 1) {
+          const rm = rollMaster[i];
+          if (rm.event_id === evId && rm.branch_id === brId && rm.import_id !== importId) {
+            if (regRolls.has(rm.roll_no)) {
+              keptRegistered += 1;
+            } else {
+              rollMaster.splice(i, 1);
+              removed += 1;
+            }
+          }
+        }
+        await appendAudit(admin, 'FINALIZE_BRANCH_REPLACE', {
+          event_id: evId,
+          branch_id: brId,
+          import_id: importId,
+          removed,
+          kept_registered: keptRegistered,
+        });
+        return {
+          ok: true,
+          removed,
+          kept_registered: keptRegistered,
+          affected_registrations: keptRegistered,
         };
       },
       async clearBranchRolls({ eventId, branchId, admin }) {
         const evId = Number(eventId);
         const brId = Number(branchId);
-        const preserved = registrations.filter(
-          (r) => r.event_id === evId && r.branch_id === brId,
-        ).length;
+        const regRolls = new Set(
+          registrations.filter((r) => r.event_id === evId).map((r) => r.roll_no),
+        );
         let deleted = 0;
+        let keptRegistered = 0;
         for (let i = rollMaster.length - 1; i >= 0; i -= 1) {
-          if (rollMaster[i].event_id === evId && rollMaster[i].branch_id === brId) {
-            rollMaster.splice(i, 1);
-            deleted += 1;
+          const rm = rollMaster[i];
+          if (rm.event_id === evId && rm.branch_id === brId) {
+            if (regRolls.has(rm.roll_no)) {
+              keptRegistered += 1;
+            } else {
+              rollMaster.splice(i, 1);
+              deleted += 1;
+            }
           }
         }
         await appendAudit(admin, 'CLEAR_BRANCH_ROLLS', {
           event_id: evId,
           branch_id: brId,
           deleted,
-          preserved_registrations: preserved,
+          kept_registered: keptRegistered,
+          preserved_registrations: keptRegistered,
         });
-        return { ok: true, deleted, preserved_registrations: preserved };
+        return {
+          ok: true,
+          deleted,
+          kept_registered: keptRegistered,
+          preserved_registrations: keptRegistered,
+        };
       },
       async getBranchStats(eventId) {
         const evId = Number(eventId);
@@ -808,6 +965,10 @@ export function createFakeRepositoriesForContractTestsOnly({
     siteContent: {
       async getByEvent(eventId) {
         return siteContentByEvent.get(Number(eventId)) ?? null;
+      },
+      async getForActiveEvent() {
+        const ev = events.find((e) => e.is_active);
+        return ev ? (siteContentByEvent.get(ev.id) ?? null) : null;
       },
       async listRevisions(eventId) {
         const list = siteRevisionsByEvent.get(Number(eventId)) ?? [];

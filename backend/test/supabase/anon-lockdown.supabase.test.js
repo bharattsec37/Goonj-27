@@ -101,23 +101,36 @@ const RPC_CALLS = [
       p_action: 'FORGED',
     },
   ],
+  ['preview_branch_conflicts', { p_event_id: 1, p_branch_id: 1, p_rolls: ['123456'] }],
+  [
+    'finalize_branch_import',
+    {
+      p_event_id: 1,
+      p_branch_id: 1,
+      p_import_id: 'imp_forged_01',
+      p_admin_id: 'SUPER01',
+      p_admin_name: 'Forged',
+    },
+  ],
+  ['schema_status', {}],
+  ['get_admin_dashboard', {}],
 ];
 
-const TABLES = [
-  'events',
-  'branches',
-  'roll_master',
-  'registrations',
-  'admins',
-  'settings',
-  'admin_logins',
-  'gallery_items',
-  'audit_log',
-  'recover_attempts',
-  'login_attempts',
-  'photo_frames',
-  'site_content',
-  'site_content_revisions',
+const TABLE_DELETE_PROBES = [
+  ['events', 'id', -99999],
+  ['branches', 'id', -99999],
+  ['roll_master', 'event_id', -99999],
+  ['registrations', 'event_id', -99999],
+  ['admins', 'id', '__anon_probe__'],
+  ['settings', 'key', '__anon_probe__'],
+  ['admin_logins', 'id', -99999],
+  ['gallery_items', 'id', -99999],
+  ['audit_log', 'id', -99999],
+  ['recover_attempts', 'event_id', -99999],
+  ['login_attempts', 'ip', '0.0.0.0'],
+  ['photo_frames', 'id', -99999],
+  ['site_content', 'event_id', -99999],
+  ['site_content_revisions', 'event_id', -99999],
 ];
 
 const BUCKETS = ['gallery', 'frames'];
@@ -145,9 +158,9 @@ describeSupabase('Dev Supabase Anon/Publishable Key Lockdown & Table/Bucket Gran
     expect(error.code === '42501' || /permission denied|not found/i.test(error.message)).toBe(true);
   });
 
-  it.each(TABLES)(
+  it.each(TABLE_DELETE_PROBES)(
     'denies anon table privileges (SELECT and DELETE) on public.%s',
-    async (table) => {
+    async (table, col, probeVal) => {
       const readRes = await anonClient.from(table).select('*').limit(1);
       expect(readRes.data).toBeNull();
       expect(readRes.error).toBeTruthy();
@@ -155,7 +168,7 @@ describeSupabase('Dev Supabase Anon/Publishable Key Lockdown & Table/Bucket Gran
         readRes.error.code === '42501' || /permission denied/i.test(readRes.error.message),
       ).toBe(true);
 
-      const delRes = await anonClient.from(table).delete().neq('event_id', -99999);
+      const delRes = await anonClient.from(table).delete().eq(col, probeVal);
       expect(delRes.error).toBeTruthy();
       expect(
         delRes.error.code === '42501' || /permission denied/i.test(delRes.error.message),
@@ -172,7 +185,8 @@ describeSupabase('Dev Supabase Anon/Publishable Key Lockdown & Table/Bucket Gran
     expect(error).toBeTruthy();
   });
 
-  const itWithServiceRole = serviceKey ? it.each(TABLES) : it.skip.each(TABLES);
+  const tableNames = TABLE_DELETE_PROBES.map(([t]) => t);
+  const itWithServiceRole = serviceKey ? it.each(tableNames) : it.skip.each(tableNames);
   itWithServiceRole(
     'grants service_role table data privileges on public.%s',
     async (table) => {

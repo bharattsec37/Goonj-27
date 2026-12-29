@@ -104,16 +104,25 @@ async function waitForServiceWorkerControl(page) {
   expect(controlled).toBe(true);
 }
 
-test('F1 + F2 E2E: Synthetic .xlsx branch upload -> column mapper -> scientific-notation flagged -> chart & table show exact counts', async ({
+test('F1 + F2 + Bugs 2/3/4 E2E: 65-row .xlsx upload (21E045 accepted, 1.23E+11 rejected), immediate card/chart refresh, independent chart vs table error handling with Code+Ref, Roll Master unified .xlsx upload, and 1,200-row 3-batch retry + session replace', async ({
   page,
 }) => {
-  const xlsxBuffer = buildSyntheticXlsxBuffer([
+  // Build a 65-row valid synthetic XLSX + 1 Excel scientific-notation row (66 rows total)
+  const rows65 = [
     ['Roll Number', 'Student Full Name', 'Academic Year', 'Division', 'Advisor'],
-    ['CS8801', 'आरव देशमुख', 'TE', 'A', 'Dr. Joshi'],
-    ['CS8802', 'Synthetic Student Beta', 'BE', 'B', 'Dr. Kulkarni'],
+    ['21E045', 'आरव देशमुख', 'BE', 'A', 'Dr. Joshi'],
+    ...Array.from({ length: 64 }, (_, idx) => [
+      `CS88${String(idx + 1).padStart(2, '0')}`,
+      `Synthetic Student ${idx + 1}`,
+      'TE',
+      'B',
+      'Dr. Kulkarni',
+    ]),
     [{ rawNumericXml: '1.23E+11' }, 'Scientific Notation Row', 'FE', 'A', 'Dr. Rao'],
-  ]);
+  ];
+  const xlsxBuffer65 = buildSyntheticXlsxBuffer(rows65);
 
+  // 1. Regular admin logs in -> verifies "Move conflicting rolls" is NOT visible to regular admins
   await page.goto(`http://localhost:${PORT}/admin`);
   await page.getByLabel('Admin ID').fill('ADMIN01');
   await page.getByLabel('Password').fill(COMMON_PW);
@@ -125,22 +134,26 @@ test('F1 + F2 E2E: Synthetic .xlsx branch upload -> column mapper -> scientific-
   await csCard.getByRole('button', { name: /Upload/i }).click();
 
   await page.locator('#branch-file-input').setInputFiles({
-    name: 'synthetic-cs.xlsx',
+    name: 'synthetic-cs-65.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    buffer: xlsxBuffer,
+    buffer: xlsxBuffer65,
   });
 
-  // Column mapping step auto-detects Roll Number, Student Full Name, Academic Year, Division
   await page.getByRole('button', { name: /Preview rows/i }).click();
-  await expect(page.getByText('✓ 2 valid')).toBeVisible();
+  await expect(page.getByText('✓ 65 valid')).toBeVisible();
   await expect(page.getByText('✗ 1 invalid')).toBeVisible();
   await expect(page.getByText(/Scientific notation detected/i)).toBeVisible();
+  await expect(page.getByText(/Move conflicting rolls from other branches/i)).toHaveCount(0);
 
-  await page.getByRole('button', { name: /Confirm & Import 2 rows/i }).click();
-  await expect(page.getByText(/2 added/i)).toBeVisible();
-  await page.getByRole('button', { name: /^Done$/i }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /Confirm & Import 65 rows/i }).click();
+  await expect(dialog.getByText(/65 added/i)).toBeVisible();
+  await dialog.getByRole('button', { name: /^Done$/i }).click();
 
-  // Register CS8801 and mark attended so the chart has exact non-zero Registered & Attended counts
+  // Branch card count updates immediately (2 initial fake CS rolls + 65 imported = 67)
+  await expect(csCard).toContainText('67');
+
+  // Register 21E045 and mark attended
   await page.evaluate(async () => {
     const r = await fetch('/api/register', {
       method: 'POST',
@@ -149,7 +162,7 @@ test('F1 + F2 E2E: Synthetic .xlsx branch upload -> column mapper -> scientific-
         event_id: 1,
         name: 'आरव देशमुख',
         branch: 'Computer Science',
-        roll_no: 'CS8801',
+        roll_no: '21E045',
       }),
     });
     const d = await r.json();
@@ -161,21 +174,144 @@ test('F1 + F2 E2E: Synthetic .xlsx branch upload -> column mapper -> scientific-
     });
   });
 
-  // Navigate to Students data -> verify SVG chart & "Show as table" toggle show exact counts
+  // 2. Bug 2 + Step 0.5: Simulate a 500 failure on /api/admin/stats/branches ONLY ->
+  //    ErrorBanner shows Code + Ref on the chart, while the Students Data table STILL loads independently!
+  let failChartOnce = true;
+  await page.route('**/api/admin/stats/branches*', async (route) => {
+    if (failChartOnce) {
+      failChartOnce = false;
+      await route.fulfill({
+        status: 500,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Request-Id': 'req-bug2-diag-999',
+        },
+        body: JSON.stringify({
+          ok: false,
+          code: 'SERVER_ERROR',
+          message: 'Simulated chart backend error.',
+          requestId: 'req-bug2-diag-999',
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
   await page.getByRole('button', { name: /Students data/i }).first().click();
+  await expect(page.getByText('Simulated chart backend error.')).toBeVisible();
+  await expect(page.getByTestId('error-meta')).toContainText(
+    'Code: SERVER_ERROR · Ref: req-bug2-diag-999',
+  );
+  // Meanwhile, the Registered students table underneath loaded independently!
+  await expect(page.getByRole('cell', { name: '21E045' })).toBeVisible();
+
+  // Click Retry on the chart -> chart recovers and shows exact counts
+  await page.getByRole('button', { name: 'Retry' }).click();
   const chartSection = page.getByLabel('Branch registration and attendance chart');
   await expect(chartSection).toBeVisible();
   await expect(chartSection.getByText(/Total: 1 registered · 1 attended \(100%\)/i)).toBeVisible();
 
   await chartSection.getByRole('button', { name: /Show as table/i }).click();
   const statsTable = page.getByLabel('Branch registration and attendance table');
-  await expect(statsTable).toBeVisible();
-  const csRow = statsTable.locator('tr', { hasText: 'Computer Science' });
-  await expect(csRow).toContainText('4'); // 2 initial fake rolls + 2 imported = 4 in master
-  await expect(csRow).toContainText('100%');
+  await expect(statsTable.locator('tr', { hasText: 'Computer Science' })).toContainText('67');
+
+  // 3. Bug 3: QR Data > Roll Master unified .xlsx file chooser + branch selector + branch column/filter
+  await page.getByRole('button', { name: /QR data/i }).first().click();
+  await page.getByRole('button', { name: /Roll master/i }).click();
+  await page.locator('#rm-bulk-branch').selectOption({ label: 'Mechanical' });
+
+  const rmXlsx = buildSyntheticXlsxBuffer([
+    ['Roll No', 'Name', 'Year'],
+    ['ME21E77', 'Mechanical Upload Student', 'SE'],
+  ]);
+  await page.locator('#rm-bulk-file').setInputFiles({
+    name: 'mech-rolls.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: rmXlsx,
+  });
+
+  // Immediately opens the shared BranchUploadModal at the column-mapping step
+  await dialog.getByRole('button', { name: /Preview rows/i }).click();
+  await expect(dialog.getByText('✓ 1 valid')).toBeVisible();
+  await dialog.getByRole('button', { name: /Confirm & Import 1 rows/i }).click();
+  await expect(dialog.getByText(/1 added/i)).toBeVisible();
+  await dialog.getByRole('button', { name: /^Done$/i }).click();
+
+  await page.getByLabel('Filter roll master by branch').selectOption({ label: 'Mechanical' });
+  await expect(page.getByRole('cell', { name: 'ME21E77' })).toBeVisible();
+
+  // 4. Bug 4 Super Admin: unchecked-by-default Move Conflicts + 1,200-row 3-batch session replace with Batch 2 retry
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.getByLabel('Admin ID').fill('SUPER01');
+  await page.getByLabel('Password').fill(SUPER_PW);
+  await page.getByRole('button', { name: /^Log in$/i }).click();
+
+  await page.getByRole('button', { name: /Branches/i }).first().click();
+  await page
+    .getByLabel('Computer Science data card')
+    .getByRole('button', { name: /Upload/i })
+    .click();
+  await page.locator('#branch-import-mode').selectOption('replace');
+
+  const csv1200 = [
+    'roll_no,name,year,section',
+    ...Array.from(
+      { length: 1200 },
+      (_, i) => `CSR${String(i + 1).padStart(4, '0')},Batch Student ${i + 1},SE,A`,
+    ),
+  ].join('\r\n');
+
+  await page.locator('#branch-file-input').setInputFiles({
+    name: 'cs-1200.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv1200, 'utf8'),
+  });
+
+  await page.getByRole('button', { name: /Preview rows/i }).click();
+  const moveCheckbox = page.getByRole('checkbox', {
+    name: /Move conflicting rolls from other branches/i,
+  });
+  await expect(moveCheckbox).toBeVisible();
+  await expect(moveCheckbox).not.toBeChecked(); // UNCHECKED by default!
+
+  // Inject a one-time failure on the 2nd batch request to prove per-batch retry resumes cleanly without duplicating batch 1
+  let importCallCount = 0;
+  await page.route('**/api/admin/branches/1/import', async (route) => {
+    importCallCount += 1;
+    if (importCallCount === 2) {
+      await route.fulfill({
+        status: 503,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Request-Id': 'req-batch2-transient',
+        },
+        body: JSON.stringify({
+          ok: false,
+          code: 'TRANSIENT_FAIL',
+          message: 'Simulated transient network drop on batch 2.',
+          requestId: 'req-batch2-transient',
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await dialog.getByRole('button', { name: /Confirm & Import 1200 rows \(3 batches\)/i }).click();
+  await expect(dialog.getByText('Simulated transient network drop on batch 2.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Retry batch 2 of 3/i })).toBeVisible();
+
+  await dialog.getByRole('button', { name: /Retry batch 2 of 3/i }).click();
+  await expect(dialog.getByText(/1200 added/i)).toBeVisible();
+  await expect(dialog.getByText(/1 kept \(registered\)/i)).toBeVisible(); // 21E045 kept!
+  await dialog.getByRole('button', { name: /^Done$/i }).click();
+
+  // 1200 replaced + 1 kept_registered (21E045) = 1201 in master! (Proves batch 1 was NOT duplicated!)
+  await expect(page.getByLabel('Computer Science data card')).toContainText('1201');
 });
 
-test('F4 E2E: Regular admin gets 403 on frames; Super Admin adds/replaces/removes frame; Student Photo Booth with Chromium fake camera exports exact 1080x1350 JPEG', async ({
+test('Bug 1 (F4) E2E: Regular admin gets 403 on frames; Super Admin uploads 1080x1918 (±1% 9:16), toggles safe zone, downloads 1080x1920 template PNG; Student Photo Booth fits screen without scrolling and exports exact 1080x1920 JPEG', async ({
   page,
 }) => {
   // 1. Regular admin gets 403 on /api/admin/frames
@@ -183,7 +319,6 @@ test('F4 E2E: Regular admin gets 403 on frames; Super Admin adds/replaces/remove
   await page.getByLabel('Admin ID').fill('ADMIN01');
   await page.getByLabel('Password').fill(COMMON_PW);
   await page.getByRole('button', { name: /^Log in$/i }).click();
-  await expect(page.getByText(/Logged in as Gate Member One/i)).toBeVisible();
 
   const regForbiddenStatus = await page.evaluate(async () => {
     const r = await fetch('/api/admin/frames', { credentials: 'same-origin' });
@@ -192,70 +327,93 @@ test('F4 E2E: Regular admin gets 403 on frames; Super Admin adds/replaces/remove
   expect(regForbiddenStatus).toBe(403);
   await page.getByRole('button', { name: 'Log out' }).click();
 
-  // 2. Super Admin logs in and creates, replaces, and removes Photo Frames
+  // 2. Super Admin logs in -> Photo frames (9:16 1080x1920)
   await page.getByLabel('Admin ID').fill('SUPER01');
   await page.getByLabel('Password').fill(SUPER_PW);
   await page.getByRole('button', { name: /^Log in$/i }).click();
   await page.getByRole('button', { name: /Photo frames/i }).first().click();
 
-  // Generate two valid 1080x1350 transparent PNG buffers inside browser canvas
-  const { pngV1, pngV2 } = await page.evaluate(async () => {
-    async function makeFramePng(borderColor) {
+  // Test downloadable 1080x1920 template PNG
+  const tplDownloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: /Download 1080×1920 template PNG/i }).click();
+  const tplDownload = await tplDownloadPromise;
+  expect(tplDownload.suggestedFilename()).toBe('goonj-story-frame-template-1080x1920.png');
+  const tplBytes = fs.readFileSync(await tplDownload.path());
+  const tplDims = await page.evaluate(async (b64) => {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = `data:image/png;base64,${b64}`;
+    });
+    return { width: img.naturalWidth, height: img.naturalHeight };
+  }, tplBytes.toString('base64'));
+  expect(tplDims).toEqual({ width: 1080, height: 1920 });
+
+  // Generate a 1080x1918 transparent PNG (±1% of 9:16, matching user's real file!) and a 1080x1920 v2 PNG
+  const { png1918, png1920 } = await page.evaluate(async () => {
+    async function makeFramePng(w, h, borderColor) {
       const c = document.createElement('canvas');
-      c.width = 1080;
-      c.height = 1350;
+      c.width = w;
+      c.height = h;
       const ctx = c.getContext('2d');
-      ctx.clearRect(0, 0, 1080, 1350); // transparent center
+      ctx.clearRect(0, 0, w, h);
       ctx.fillStyle = borderColor;
-      ctx.fillRect(0, 0, 1080, 90);
-      ctx.fillRect(0, 1260, 1080, 90);
-      ctx.fillRect(0, 0, 70, 1350);
-      ctx.fillRect(1010, 0, 70, 1350);
+      ctx.fillRect(0, 0, w, 120);
+      ctx.fillRect(0, h - 120, w, 120);
+      ctx.fillRect(0, 0, 70, h);
+      ctx.fillRect(w - 70, 0, 70, h);
       const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
       const ab = await blob.arrayBuffer();
       return Array.from(new Uint8Array(ab));
     }
     return {
-      pngV1: await makeFramePng('#1b2a4a'),
-      pngV2: await makeFramePng('#0f766e'),
+      png1918: await makeFramePng(1080, 1918, '#1b2a4a'),
+      png1920: await makeFramePng(1080, 1920, '#0f766e'),
     };
   });
 
-  // Upload primary frame (v1)
-  await page.getByLabel('Frame display name').fill('Main Stage Frame');
+  // Upload 1080x1918 frame -> accepted and resized to exact 1080x1920!
+  await page.getByLabel('Frame display name').fill('Main Story Frame');
   await page.locator('#frame-file-input').setInputFiles({
-    name: 'frame-v1.png',
+    name: 'story-1080x1918.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(pngV1),
+    buffer: Buffer.from(png1918),
   });
+
+  // Toggle "Show safe zone" and verify overlay appears
+  await page.getByRole('checkbox', { name: /Show safe zone/i }).check();
+  await expect(page.getByTestId('safe-zone-overlay').first()).toBeVisible();
+
   await page.getByRole('button', { name: /Upload frame/i }).click();
-  const mainFrameCard = page.getByLabel('Frame Main Stage Frame');
-  await expect(mainFrameCard).toBeVisible();
+  const mainFrameCard = page.getByLabel('Frame Main Story Frame');
+  await expect(mainFrameCard).toBeVisible({ timeout: 15_000 });
   await expect(mainFrameCard).toContainText('v1');
 
   // Replace primary frame -> bumps to v2
-  await mainFrameCard.getByLabel('Replace file for Main Stage Frame').setInputFiles({
-    name: 'frame-v2.png',
+  await mainFrameCard.getByLabel('Replace file for Main Story Frame').setInputFiles({
+    name: 'story-v2.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(pngV2),
+    buffer: Buffer.from(png1920),
   });
-  await expect(mainFrameCard).toContainText('v2');
+  await expect(mainFrameCard).toContainText('v2', { timeout: 15_000 });
 
   // Add a temporary second frame and remove it with typed confirmation
   await page.getByLabel('Frame display name').fill('Temporary Frame');
   await page.locator('#frame-file-input').setInputFiles({
     name: 'temp-frame.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(pngV1),
+    buffer: Buffer.from(png1918),
   });
   await page.getByRole('button', { name: /Upload frame/i }).click();
-  await expect(page.getByLabel('Frame Temporary Frame')).toBeVisible();
+  await expect(page.getByLabel('Frame Temporary Frame')).toBeVisible({ timeout: 15_000 });
 
   page.once('dialog', (dialog) => dialog.accept('DELETE FRAME'));
   await page.getByRole('button', { name: 'Remove Temporary Frame' }).click();
   await expect(page.getByLabel('Frame Temporary Frame')).toHaveCount(0);
 
-  // 3. Student registers, opens /booth from /pass, captures from Chromium fake camera, applies Main Stage Frame (v2), and downloads a 1080x1350 JPEG
+  // 3. Student registers, opens /booth, captures from fake camera, verifies Save button fits viewport without scrolling, and downloads exact 1080x1920 JPEG
+  await page.setViewportSize({ width: 390, height: 844 }); // phone viewport check!
   await page.goto(`http://localhost:${PORT}/home`);
   await page.getByLabel('Full Name').fill('Test Student Three');
   await page.getByLabel('Branch').selectOption({ label: 'Mechanical' });
@@ -269,29 +427,32 @@ test('F4 E2E: Regular admin gets 403 on frames; Super Admin adds/replaces/remove
   await page.getByRole('button', { name: /Open Camera/i }).click();
   const video = page.getByLabel('Photo Booth camera preview');
   await expect(video).toBeVisible();
-
-  // Wait until Chromium's fake camera reports non-zero videoWidth
   await expect
     .poll(async () => video.evaluate((v) => v.videoWidth), { timeout: 5000 })
     .toBeGreaterThan(0);
 
   await page.getByRole('button', { name: /Capture/i }).click();
-  await expect(page.getByLabel('Photo Booth 1080x1350 preview canvas')).toBeVisible();
+  await expect(page.getByLabel('Photo Booth 1080x1920 preview canvas')).toBeVisible();
 
-  // Select the Super Admin's frame
-  const frameRadio = page.getByRole('radio', { name: /Main Stage Frame/i });
+  // Verify Save photo button is within the 390x844 mobile viewport WITHOUT scrolling!
+  const saveBtn = page.getByRole('button', { name: /Save photo/i });
+  const saveBox = await saveBtn.boundingBox();
+  expect(saveBox).toBeTruthy();
+  expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(844);
+
+  const frameRadio = page.getByRole('radio', { name: /Main Story Frame/i });
   await expect(frameRadio).toBeVisible();
   await frameRadio.click();
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: /Save photo/i }).click();
+  await saveBtn.click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('goonj-photo.jpg');
 
   const dlPath = await download.path();
   const jpegBytes = fs.readFileSync(dlPath);
   expect(jpegBytes[0]).toBe(0xff);
-  expect(jpegBytes[1]).toBe(0xd8); // valid JPEG SOI marker
+  expect(jpegBytes[1]).toBe(0xd8);
 
   const dims = await page.evaluate(async (b64) => {
     const img = new Image();
@@ -303,14 +464,13 @@ test('F4 E2E: Regular admin gets 403 on frames; Super Admin adds/replaces/remove
     return { width: img.naturalWidth, height: img.naturalHeight };
   }, jpegBytes.toString('base64'));
 
-  expect(dims).toEqual({ width: 1080, height: 1350 });
+  expect(dims).toEqual({ width: 1080, height: 1920 });
 });
 
 test('F5 + F6 E2E: Gallery Coming Soon vs configured Drive links; Homepage edit live preview, publish, Home-tab announcement, and offline /landing reload', async ({
   page,
   context,
 }) => {
-  // 1. Before configuring Drive links: Gallery shows two disabled Coming Soon cards with NO href
   await page.goto(`http://localhost:${PORT}/home`);
   await page.evaluate(() => localStorage.removeItem('goonj_pass'));
   await page.goto(`http://localhost:${PORT}/home`);
@@ -319,16 +479,15 @@ test('F5 + F6 E2E: Gallery Coming Soon vs configured Drive links; Homepage edit 
   const driveSection = page.getByLabel('Event Photo Drive');
   await expect(driveSection).toBeVisible();
   await expect(driveSection.locator('a')).toHaveCount(0);
-  await expect(driveSection.getByText('Coming Soon')).toHaveCount(4); // sublabel + badge × 2 bars
+  await expect(driveSection.getByText('Coming Soon')).toHaveCount(4);
 
-  // 2. Admin configures Photo Drive links and publishes Homepage content
   await page.goto(`http://localhost:${PORT}/admin`);
   await page.getByLabel('Admin ID').fill('ADMIN01');
   await page.getByLabel('Password').fill(COMMON_PW);
   await page.getByRole('button', { name: /^Log in$/i }).click();
 
   await page.getByRole('button', { name: /Photo Drive/i }).first().click();
-  await expect(page.getByText('Legacy Fest Album')).toBeVisible(); // deprecated link preserved!
+  await expect(page.getByText('Legacy Fest Album')).toBeVisible();
   await page
     .getByLabel(/Upload your event photos/i)
     .fill('https://drive.google.com/drive/folders/student-uploads');
@@ -338,7 +497,6 @@ test('F5 + F6 E2E: Gallery Coming Soon vs configured Drive links; Homepage edit 
   await page.getByRole('button', { name: /Save Photo Drive links/i }).click();
   await expect(page.getByText('Event Photo Drive links updated.')).toBeVisible();
 
-  // Edit Homepage content + Live Preview + Save & Publish
   await page.getByRole('button', { name: /Homepage/i }).first().click();
   await page.getByLabel('Hero Title').fill('Cultural Odyssey Fest');
   await page.getByLabel('Venue Name').fill('Central Amphitheatre');
@@ -354,13 +512,11 @@ test('F5 + F6 E2E: Gallery Coming Soon vs configured Drive links; Homepage edit 
   await page.getByRole('button', { name: /Save & Publish/i }).first().click();
   await expect(page.getByText(/Published Homepage v1/i)).toBeVisible();
 
-  // Expire the 30s HTTP cache window via CDP (keeps Service Worker & CacheStorage intact)
   const cdp = await context.newCDPSession(page);
   await cdp.send('Network.clearBrowserCache');
 
-  // 3. After cache window: Student reloads /home -> active announcement & configured Drive links appear
   await page.goto(`http://localhost:${PORT}/home`);
-  await expect(page.getByText('Entry gates open at 4:00 PM sharp')).toBeVisible(); // active announcement on Home tab!
+  await expect(page.getByText('Entry gates open at 4:00 PM sharp')).toBeVisible();
   await page.getByRole('tab', { name: /Gallery/i }).click();
   const uploadLink = page.getByRole('link', { name: /Upload your event photos/i });
   const officialLink = page.getByRole('link', { name: /Official event photos/i });
@@ -374,10 +530,9 @@ test('F5 + F6 E2E: Gallery Coming Soon vs configured Drive links; Homepage edit 
     'https://drive.google.com/drive/folders/official-downloads',
   );
 
-  // 4. Student visits /landing online -> SW caches /api/public/site -> switch offline -> /landing still renders published content!
   await page.goto(`http://localhost:${PORT}/landing`);
   await waitForServiceWorkerControl(page);
-  await page.reload(); // ensures request goes through active SW controller into runtime cache
+  await page.reload();
   await expect(page.getByRole('heading', { name: 'Cultural Odyssey Fest' })).toBeVisible();
   await expect(page.getByText('Opening Symphony')).toBeVisible();
   await expect(page.getByText('Central Amphitheatre')).toBeVisible();

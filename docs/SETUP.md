@@ -26,7 +26,7 @@ Supabase Free permits 2 active projects simultaneously. Never run automated or l
 1. In Supabase Dashboard, click **New project** twice (or start with `dev`):
    - `goonj-dev` — Region: **South Asia (Mumbai) `ap-south-1`**
    - `goonj-prod` — Region: **South Asia (Mumbai) `ap-south-1`** (matches Vercel function region `bom1`)
-2. In **each** project, open **SQL Editor → New query** and execute the eight migrations **in exact numerical order**:
+2. In **each** project, open **SQL Editor → New query** and execute the nine migrations **in exact numerical order**:
    1. `backend/db/migrations/001_init.sql` (core 10 tables, indexes, RLS enabled with zero policies, core RPCs)
    2. `backend/db/migrations/002_security_and_storage.sql` (revokes `PUBLIC`/`anon`/`authenticated` execution on all functions, grants `service_role`, sets default privileges, fixes `pgcrypto` `search_path`, creates public `gallery` bucket with 256 KiB & image MIME limits)
    3. `backend/db/migrations/003_hardening_and_features.sql` (explicit `search_path` on all functions, `branches.active`, single-active-event index, normalized roll CHECK constraints, persistent `login_attempts` limiter, separate `super_password_hash` + `pwd_version` session invalidation, atomic `start_new_event` RPC)
@@ -35,7 +35,8 @@ Supabase Free permits 2 active projects simultaneously. Never run automated or l
    6. `backend/db/migrations/006_photo_frames.sql` (`photo_frames` table + public-read `frames` bucket with 512 KiB WebP/PNG limit and `service_role`-only writes)
    7. `backend/db/migrations/007_event_photo_drive.sql` (`events.upload_drive_url` & `events.main_drive_url` HTTPS Drive CHECK constraints + non-destructive deprecation of legacy gallery link rows + `show_on_homepage`)
    8. `backend/db/migrations/008_site_content.sql` (`site_content` + `site_content_revisions` keeping latest 20 revisions + `publish_site_content` RPC)
-3. Paste and run `docs/verify.sql` (read-only). Confirm:
+   9. `backend/db/migrations/009_schema_status_and_import_sessions.sql` (`roll_master.import_id`, composite indexes, session-finalized `replace` imports preserving registered students' master rows, `21E045`-safe Excel scientific-notation filter, `preview_branch_conflicts`, `get_admin_dashboard` single-RPC aggregation, and `schema_status()` verification RPC)
+3. Verify schema readiness with `npm run db:check` (every migration `001`–`009` must print `OK`), and paste `docs/verify.sql` (read-only) in the SQL Editor. Confirm:
    - Query 1: every application function (excluding Supabase-managed `rls_auto_enable`) has `anon_can_execute = false`, `authenticated_can_execute = false`, `service_role_can_execute = true`, and pinned `search_path`.
    - Query 2: all 14 tables have `rls_enabled = true` and `policy_count = 0`.
    - Query 3: all 14 tables have `service_role_has_crud = true`, `anon_has_any_privilege = false`, and `authenticated_has_any_privilege = false`.

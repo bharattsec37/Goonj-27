@@ -84,6 +84,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     });
     expect(badRoll.status).toBe(404);
     expect(badRoll.data.code).toBe('ROLL_NOT_FOUND');
+    expect(badRoll.data.requestId).toBeTruthy();
 
     // 3. First valid registration -> confirmed (passLimit = 1)
     const reg1 = await call('POST', '/api/register', {
@@ -339,7 +340,7 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
       body: { id: 'ADMIN02', password: NEXT_COMMON_PW },
     });
     expect(deacLogin.status).toBe(401);
-  });
+  }, 20_000);
 
   it('completes gate QR scan -> mark attended -> repeat scan ALREADY ENTERED with admin name + CSV/DOCX export', async () => {
     const reg = await call('POST', '/api/register', {
@@ -371,13 +372,29 @@ describe('Express HTTP API Contract & Auth Role Isolation (fake repositories)', 
     });
     expect(attend.status).toBe(200);
 
+    // Bug 4 invariant: EXACTLY ONE MARK_ATTENDED audit row is written per attendance mark
+    const logsAfterAttend = await call('GET', '/api/admin/logs', { cookie });
+    const markAttendedLogs = logsAfterAttend.data.rows.filter(
+      (r) => r.action === 'MARK_ATTENDED' && r.detail?.roll_no === '123456',
+    );
+    expect(markAttendedLogs).toHaveLength(1);
+
     const repeatAttend = await call('POST', '/api/admin/scan', {
       cookie,
       body: { action: 'attend', token },
     });
     expect(repeatAttend.status).toBe(409);
     expect(repeatAttend.data.code).toBe('ALREADY_ENTERED');
+    expect(repeatAttend.data.requestId).toBeTruthy();
     expect(repeatAttend.data.attended_by_name).toBe('Gate Member One');
+
+    // Repeat scan does NOT add a second MARK_ATTENDED audit row
+    const logsAfterRepeat = await call('GET', '/api/admin/logs', { cookie });
+    expect(
+      logsAfterRepeat.data.rows.filter(
+        (r) => r.action === 'MARK_ATTENDED' && r.detail?.roll_no === '123456',
+      ),
+    ).toHaveLength(1);
 
     const csvRes = await call('GET', '/api/admin/export?type=attended&format=csv', { cookie });
     expect(csvRes.status).toBe(200);

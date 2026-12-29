@@ -1,6 +1,6 @@
 -- =============================================================
 -- Goonj Pass — Read-Only Database Security & Storage Verification
--- Paste into Supabase SQL Editor after running migrations (001 through 008).
+-- Paste into Supabase SQL Editor after running migrations (001 through 009).
 -- Every query below is strictly read-only (SELECT only).
 -- =============================================================
 
@@ -85,3 +85,7 @@ from pg_policies
 where schemaname = 'storage'
   and tablename  = 'objects'
   and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL');
+
+-- 6. Built-in schema_status() verification (009):
+--    schema_ok MUST BE TRUE across migrations 001–009.
+select public.schema_status();

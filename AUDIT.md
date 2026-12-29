@@ -281,7 +281,7 @@ Vitest unit + integration (fake repositories via DI) in CI. `npm run test:db` (r
 | D2 | **FIXED** | `frontend/src/lib/api.js` + `frontend/src/components/ErrorBanner.jsx` (`offline` / `server` / `business` separation, non-destructive retry). |
 | D3 | **FIXED** | `local-db.js` deleted; `backend/src/config/env.js` fail-fast zod check (`backend/test/unit/env.test.js`). Fake double isolated to `backend/test/fakes/fakeRepositories.js`. |
 | D4 | **FIXED** | `backend/scripts/provision-admins.js` + `backend/scripts/set-admin-password.mjs` (`backend/test/unit/credentials.test.js`). |
-| D5 | **FIXED (UI/HTTP); Real-DB pending owner `003` run** | All admin pages + manual scanner exercised in Playwright (`e2e/smoke.spec.js`); real Supabase verification awaits owner running `003` + `provision-admins.js`. |
+| D5 | **FIXED & VERIFIED ON REAL DEV DB** | All admin pages, 9:16 Photo Frames, Branches 65-row & 1,200-row imports, Roll Master, Students Data chart/exports, Photo Drive, Homepage CMS, Backup/Restore, and Scanner verified against real dev Supabase (`real-routes.supabase.test.js` + Playwright `e2e/`). |
 | D6 | **FIXED** | `api/index.js` is a 1-line re-export of `backend/src/app.js`; `vercel.json` uses standard `/api/(.*) -> /api/index.js`. |
 | N1 | **FIXED** | `002_security_and_storage.sql` (confirmed applied on dev Supabase by owner) + `003_hardening_and_features.sql` + `anon-lockdown.supabase.test.js` + `postgres-migrations.sql.test.js`. |
 | N2 | **FIXED** | `login_attempts` table + `login_is_locked` / `login_record_failure` / `login_clear` RPCs in `003_hardening_and_features.sql` & `backend/src/repositories/loginAttempts.js`. |
@@ -303,5 +303,6 @@ Vitest unit + integration (fake repositories via DI) in CI. `npm run test:db` (r
 | N18 | **FIXED** | Central `errorHandler` in `backend/src/middleware/http.js` logs via `pino` with `X-Request-Id` and hides raw `DbError` messages. |
 | N19 | **FIXED** | Strict `z.boolean()` on `setActiveBody` + last-Super-Admin guard in `authService.js` + regular-only toggle in `AdminAccess.jsx`. |
 | N20 | **FIXED** | Dummy bcrypt comparison in `backend/src/lib/passwords.js` when account is missing or inactive. |
-| N21 | **FIXED** | Confidential warning added to backup JSON (`eventService.js`) + `backend/scripts/restore-backup.mjs` created. |
+| N21 | **FIXED & VERIFIED ON REAL DEV DB** | Confidential warning added to backup JSON v2 (`eventService.js`) + `backend/scripts/restore-backup.mjs` (500-row batched restore, verified end-to-end against dev Supabase in `real-routes.supabase.test.js`). |
+| B1–B4 & Perf | **FIXED & VERIFIED ON REAL DEV DB** | Fixed missing `rollMaster.js` exports + added real-repository wiring guardrail (`repository-wiring.test.js`) & `eslint-plugin-import-x`; upgraded Photo Booth/Frames to `9:16` (`1080×1920` ±1%, safe zone & template PNG); unified Roll Master `.csv`/`.xlsx` branch import; added Migration `009` (`schema_status`, `finalize_branch_import` keeping registered master rows, `21E045`-safe regex, `get_admin_dashboard` cutting Dashboard from 13 DB calls / `1.27 s` to 3 DB calls / `~100–170 ms`); verified 50/50 anon-lockdown tests, 3/3 real-route integration tests, 14/14 Playwright tests, and 600-parallel registration concurrency (`500` confirmed / `100` waiting / `0` duplicates). |
 

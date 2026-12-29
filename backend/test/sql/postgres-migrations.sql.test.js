@@ -31,7 +31,7 @@ if (!PG_URL) {
   );
 }
 
-describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-Parallel Concurrency', () => {
+describeSql('Real PostgreSQL Migrations 001–009, Function Lockdown, RLS & 600-Parallel Concurrency', () => {
   let pool;
 
   beforeAll(async () => {
@@ -85,6 +85,7 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
       '006_photo_frames.sql',
       '007_event_photo_drive.sql',
       '008_site_content.sql',
+      '009_schema_status_and_import_sessions.sql',
     ]) {
       const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
       await pool.query(sql);
@@ -113,7 +114,7 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
       order by 1;
     `);
 
-    expect(rows.length).toBeGreaterThanOrEqual(16);
+    expect(rows.length).toBeGreaterThanOrEqual(20);
     for (const fn of rows) {
       expect(fn.anon_exec, `${fn.sig} anon_exec`).toBe(false);
       expect(fn.auth_exec, `${fn.sig} auth_exec`).toBe(false);
@@ -229,7 +230,7 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
       mechId,
     ]);
 
-    // 1. Import into CS: 2 valid + 1 scientific notation invalid
+    // 1. Import into CS: 3 valid (including 21E045!) + 1 Excel scientific notation invalid (1.23E+11)
     const imp1 = (
       await pool.query('select public.import_branch_rolls($1, $2, $3, $4::jsonb, $5, $6, $7) as r', [
         1,
@@ -238,6 +239,7 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
         JSON.stringify([
           { roll_no: 'CS7001', name: 'SQL Student One', year: 'TE', section: 'A' },
           { roll_no: 'CS7002', name: 'SQL Student Two', year: 'BE', section: 'B' },
+          { roll_no: '21E045', name: 'SQL Alphanumeric E Roll', year: 'BE', section: 'A' },
           { roll_no: '1.23E+11', name: 'Bad Excel Number' },
         ]),
         false,
@@ -247,7 +249,7 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
     ).rows[0].r;
 
     expect(imp1.ok).toBe(true);
-    expect(imp1.added).toBe(2);
+    expect(imp1.added).toBe(3);
     expect(imp1.invalid).toHaveLength(1);
 
     // 2. Attempting to import CS7001 under Mechanical without force_move produces a CONFLICT
@@ -311,26 +313,49 @@ describeSql('Real PostgreSQL Migrations 001–008, Function Lockdown, RLS & 600-
     expect(attended.year).toBe('TE');
     expect(attended.section).toBe('A');
 
-    // 5. Replace mode on CS removes CS7001 from roll_master, reports affected_registrations >= 1, and preserves pass
-    const replaced = (
-      await pool.query('select public.import_branch_rolls($1, $2, $3, $4::jsonb, $5, $6, $7) as r', [
+    // Bug 4: mark_attended writes EXACTLY ONE MARK_ATTENDED audit row
+    const { rows: auditAttendRows } = await pool.query(
+      "select count(*)::int as cnt from public.audit_log where action = 'MARK_ATTENDED' and detail->>'roll_no' = 'CS7001'",
+    );
+    expect(auditAttendRows[0].cnt).toBe(1);
+
+    // 5. Session-finalized replace mode on CS removes unregistered old rows, KEEPS registered CS7001 in roll_master so recover_pass still works!
+    await pool.query('select public.import_branch_rolls($1, $2, $3, $4::jsonb, $5, $6, $7) as r', [
+      1,
+      csId,
+      'replace_batch:imp_sql_session_01',
+      JSON.stringify([{ roll_no: 'CS7999', name: 'New Master Roll' }]),
+      false,
+      'SUPER01',
+      'Super Admin',
+    ]);
+    const finalized = (
+      await pool.query('select public.finalize_branch_import($1, $2, $3, $4, $5) as r', [
         1,
         csId,
-        'replace',
-        JSON.stringify([{ roll_no: 'CS7999', name: 'New Master Roll' }]),
-        false,
+        'imp_sql_session_01',
         'SUPER01',
         'Super Admin',
       ])
     ).rows[0].r;
-    expect(replaced.ok).toBe(true);
-    expect(replaced.affected_registrations).toBeGreaterThanOrEqual(1);
+    expect(finalized.ok).toBe(true);
+    expect(finalized.kept_registered).toBeGreaterThanOrEqual(1);
 
-    const lookupStillValid = (
-      await pool.query('select public.lookup_pass($1) as r', [regOk.pass_token])
+    const recoverStillWorks = (
+      await pool.query('select public.recover_pass($1, $2, $3) as r', [
+        'CS7001',
+        'SQL Student One',
+        1,
+      ])
     ).rows[0].r;
-    expect(lookupStillValid.ok).toBe(true);
-    expect(lookupStillValid.status).toBe('confirmed');
+    expect(recoverStillWorks.ok).toBe(true);
+    expect(recoverStillWorks.pass_token).toBe(regOk.pass_token);
+
+    // 5b. schema_status() reports schema_ok = true and get_admin_dashboard() matches get_branch_stats()
+    const schemaStatus = (await pool.query('select public.schema_status() as r')).rows[0].r;
+    expect(schemaStatus.schema_ok).toBe(true);
+    const dash = (await pool.query('select public.get_admin_dashboard() as r')).rows[0].r;
+    expect(dash.ok).toBe(true);
 
     // 6. get_branch_stats totals match direct ground-truth SQL counts
     const stats = (await pool.query('select public.get_branch_stats($1) as r', [1])).rows[0].r;

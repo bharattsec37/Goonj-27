@@ -4,22 +4,35 @@ import { buildSyntheticXlsxBuffer } from '../../../e2e/helpers/buildSyntheticXls
 import {
   analyzeMappedRows,
   autoDetectColumns,
+  chunkRows,
   isScientificNotation,
   parseCsvRows,
   stringifySpreadsheetCell,
 } from '../../../frontend/src/lib/studentFileParser.js';
 import { ALLOWED_DRIVE_HOSTS, parseAllowedDriveUrl } from '../../src/lib/driveUrl.js';
+import { translateMissingSchemaError } from '../../src/lib/errors.js';
 import {
   filterActiveAnnouncements,
   normalizeSiteContent,
   siteContentSchema,
 } from '../../src/lib/siteContentSchema.js';
 
-describe('F1 Student CSV & XLSX Parser (BOM, Devanagari, Scientific Notation, Duplicates, Blank Rows, Numeric Cells)', () => {
-  it('parses UTF-8 BOM CSV with Devanagari, accented names, quoted commas, blank rows, duplicates, and rejects scientific notation', () => {
+describe('F1 Student CSV & XLSX Parser (BOM, Devanagari, Excel Scientific Notation vs 21E045, 65-Row Synthetic Files)', () => {
+  it('accepts valid alphanumeric rolls like 21E045 & CS24E01 while rejecting Excel scientific notation (1.23E+11)', () => {
+    expect(isScientificNotation('21E045')).toBe(false);
+    expect(isScientificNotation('22E109')).toBe(false);
+    expect(isScientificNotation('CS24E01')).toBe(false);
+    expect(isScientificNotation('1.23e11')).toBe(false); // no '+' sign
+    expect(isScientificNotation('1.23E+11')).toBe(true);
+    expect(isScientificNotation('1.23456e+12')).toBe(true);
+    expect(isScientificNotation('9E+08')).toBe(true);
+  });
+
+  it('parses UTF-8 BOM CSV with Devanagari, 21E045, accented names, quoted commas, blank rows, duplicates, and rejects 1.23E+11', () => {
     const csvWithBom =
       '\uFEFFRoll No,Student Full Name,Academic Year,Division,Mentor\r\n' +
       ' cs 24 e01 ,आरव देशमुख,TE,A,Prof. Kulkarni\r\n' +
+      ' 21e045 ,स्नेहा पाटील,BE,A,Prof. Joshi\r\n' +
       '\r\n' +
       '   ,   ,   ,   ,\r\n' +
       '24IT002,"García, José ""Pepe""",SE,B,Prof. Rao\r\n' +
@@ -41,8 +54,7 @@ describe('F1 Student CSV & XLSX Parser (BOM, Devanagari, Scientific Notation, Du
       mapping,
     );
 
-    expect(validRows).toHaveLength(2);
-    // Legitimate roll containing 'E' ("CS24E01") is NOT falsely flagged as scientific notation
+    expect(validRows).toHaveLength(3);
     expect(validRows[0]).toEqual({
       roll_no: 'CS24E01',
       name: 'आरव देशमुख',
@@ -51,6 +63,13 @@ describe('F1 Student CSV & XLSX Parser (BOM, Devanagari, Scientific Notation, Du
       extra: { Mentor: 'Prof. Kulkarni' },
     });
     expect(validRows[1]).toEqual({
+      roll_no: '21E045',
+      name: 'स्नेहा पाटील',
+      year: 'BE',
+      section: 'A',
+      extra: { Mentor: 'Prof. Joshi' },
+    });
+    expect(validRows[2]).toEqual({
       roll_no: '24IT002',
       name: 'García, José "Pepe"',
       year: 'SE',
@@ -66,6 +85,38 @@ describe('F1 Student CSV & XLSX Parser (BOM, Devanagari, Scientific Notation, Du
     expect(invalidRows[0].reason).toMatch(/scientific notation/i);
     expect(invalidRows[1].reason).toMatch(/decimal/i);
     expect(invalidRows[2].reason).toMatch(/3–12 letters or digits/i);
+  });
+
+  it('parses a 65-row synthetic dataset identically across both CSV and XLSX formats', async () => {
+    const headerRow = ['Roll Number', 'Student Name', 'Year', 'Section', 'Batch Note'];
+    const synthetic65 = Array.from({ length: 65 }, (_, idx) => {
+      const n = idx + 1;
+      const roll = n === 45 ? '21E045' : `SYN26${String(n).padStart(3, '0')}`;
+      return [roll, `Synthetic Student ${n}`, n % 2 === 0 ? 'TE' : 'SE', 'A', `Group-${(n % 4) + 1}`];
+    });
+
+    // 1. CSV
+    const csvText = [headerRow, ...synthetic65].map((r) => r.join(',')).join('\r\n');
+    const csvMatrix = parseCsvRows(csvText);
+    const csvMapping = autoDetectColumns(csvMatrix[0]);
+    const csvResult = analyzeMappedRows(csvMatrix[0], csvMatrix.slice(1), csvMapping);
+    expect(csvResult.validRows).toHaveLength(65);
+    expect(csvResult.invalidRows).toHaveLength(0);
+    expect(csvResult.duplicateRows).toHaveLength(0);
+    expect(csvResult.validRows[44].roll_no).toBe('21E045');
+
+    // 2. XLSX
+    const xlsxBuf = buildSyntheticXlsxBuffer([headerRow, ...synthetic65]);
+    const rawRows = await readSheet(xlsxBuf, { parseNumber: (raw) => String(raw) });
+    const xlsxMatrix = rawRows.map((r) => r.map((c) => stringifySpreadsheetCell(c)));
+    const xlsxMapping = autoDetectColumns(xlsxMatrix[0]);
+    const xlsxResult = analyzeMappedRows(xlsxMatrix[0], xlsxMatrix.slice(1), xlsxMapping);
+    expect(xlsxResult.validRows).toEqual(csvResult.validRows);
+
+    // 3. Multi-batch chunking check for 1,200 rows -> 3 batches (500, 500, 200)
+    const rows1200 = Array.from({ length: 1200 }, (_, i) => ({ roll_no: `R${i}` }));
+    const chunks = chunkRows(rows1200);
+    expect(chunks.map((c) => c.length)).toEqual([500, 500, 200]);
   });
 
   it('parses synthetic .xlsx buffers preserving integer numeric rolls while flagging Excel scientific-notation numeric cells', async () => {
@@ -96,9 +147,31 @@ describe('F1 Student CSV & XLSX Parser (BOM, Devanagari, Scientific Notation, Du
     expect(invalidRows).toHaveLength(1);
     expect(invalidRows[0].roll_no).toBe('1.23456E+11');
     expect(invalidRows[0].reason).toMatch(/scientific notation/i);
-    expect(isScientificNotation('CS24E01')).toBe(false);
-    expect(isScientificNotation('1.23E+11')).toBe(true);
-    expect(isScientificNotation('1.23e11')).toBe(true);
+  });
+});
+
+describe('Step 0.6 Missing Schema Translation -> 503 DATABASE_SCHEMA_OUTDATED', () => {
+  it('maps missing functions, tables, and columns to 503 DATABASE_SCHEMA_OUTDATED with exact migration hint', () => {
+    const err009 = translateMissingSchemaError({
+      code: 'PGRST202',
+      message: 'Could not find the function public.finalize_branch_import(p_branch_id, p_event_id) in the schema cache',
+    });
+    expect(err009).toBeTruthy();
+    expect(err009.status).toBe(503);
+    expect(err009.code).toBe('DATABASE_SCHEMA_OUTDATED');
+    expect(err009.message).toContain('009_schema_status_and_import_sessions.sql');
+
+    const err005 = translateMissingSchemaError({
+      code: '42883',
+      message: 'function public.get_branch_stats(integer) does not exist',
+    });
+    expect(err005.status).toBe(503);
+    expect(err005.message).toContain('005_branch_student_data.sql');
+
+    // Unrelated DB constraint error is NOT falsely translated
+    expect(
+      translateMissingSchemaError({ code: '23505', message: 'duplicate key value violates unique constraint' }),
+    ).toBeNull();
   });
 });
 
@@ -144,7 +217,6 @@ describe('F6 Homepage Site Content Zod Schema & Announcement Windowing', () => {
     expect(valid.success).toBe(true);
     expect(valid.data.hero.title).toBe('Goonj Fest');
 
-    // Reject non-https mapUrl or instagramUrl
     expect(
       siteContentSchema.safeParse({
         event: { mapUrl: 'http://maps.google.com/insecure' },
@@ -156,7 +228,6 @@ describe('F6 Homepage Site Content Zod Schema & Announcement Windowing', () => {
       }).success,
     ).toBe(false);
 
-    // Reject > 10 announcements or > 20 timeline items
     expect(
       siteContentSchema.safeParse({
         announcements: Array.from({ length: 11 }, (_, i) => ({ text: `Ann ${i}` })),
@@ -168,12 +239,10 @@ describe('F6 Homepage Site Content Zod Schema & Announcement Windowing', () => {
       }).success,
     ).toBe(false);
 
-    // Safe fallback when DB JSON is empty/partial
     const safe = normalizeSiteContent({});
     expect(safe.hero.title).toBe('Goonj');
     expect(safe.timeline).toEqual([]);
 
-    // Active announcement filtering + pinned sorting
     const now = Date.parse('2027-02-20T12:00:00Z');
     const filtered = filterActiveAnnouncements(
       [

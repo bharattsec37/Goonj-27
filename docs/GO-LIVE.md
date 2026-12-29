@@ -18,7 +18,7 @@ Keep `goonj-dev` (testing) and `goonj-prod` (real students) completely separate.
 
 ---
 
-## 2. Run Migrations `001` → `008` in Exact Order
+## 2. Run Migrations `001` → `009` in Exact Order
 
 Open `goonj-prod` → **SQL Editor** → **New query**, and run each file from `backend/db/migrations/` **one by one in order**:
 
@@ -30,6 +30,9 @@ Open `goonj-prod` → **SQL Editor** → **New query**, and run each file from `
 6. `006_photo_frames.sql` — `photo_frames` table + public-read `frames` bucket (`512 KB`, `image/webp` & `image/png`)
 7. `007_event_photo_drive.sql` — `events.upload_drive_url` & `events.main_drive_url` + non-destructive deprecation of legacy gallery links + `show_on_homepage`
 8. `008_site_content.sql` — `site_content` + `site_content_revisions` (20-revision retention) + `publish_site_content`
+9. `009_schema_status_and_import_sessions.sql` — `roll_master.import_id`, composite performance indexes, session-finalized `replace` mode preserving registered students' master rows, `21E045`-safe Excel scientific-notation rule, `preview_branch_conflicts`, `get_admin_dashboard` single-RPC aggregation, and `schema_status()`
+
+Run `npm run db:check` locally (pointing at `goonj-prod`) to verify `001`–`009` all print `OK`.
 
 ### Verify Security Lockdown Immediately
 
@@ -84,7 +87,7 @@ Open `https://<your-vercel-domain>/admin` and log in as **Super Admin** (`SUPER0
 3. **Branch-wise student roll data:** On **Branches**, click **Upload** on each branch card → select that branch's real `.csv` or `.xlsx` file (keep local files outside the repo or in gitignored `data/`) → map columns (`Roll No`, `Name`, optional `Year`, `Section`) → review conflicts/invalid rows → confirm import and save the result report.
 4. **Pass limit:** Open **QR Data → Waiting List & Pass Limit** → set your real venue capacity `N`.
 5. **Homepage:** Open **Homepage** → fill hero title/subtitle, schedule timeline, venue/map link, announcements, and select any gallery highlights → preview live → **Save & Publish**.
-6. **Photo frames:** Open **Photo Frames** → upload at least one `1080×1350` (`4:5`) transparent PNG/WebP event frame so students can take branded photos after registering.
+6. **Photo frames:** Open **Photo Frames** → upload at least one `1080×1920` (`9:16` ±1%) transparent PNG/WebP story event frame (use **Show safe zone** and the downloadable `1080×1920` template PNG) so students can take branded WhatsApp Status / Instagram Story photos after registering.
 7. **Event Photo Drive (optional before event, recommended on event day):** Open **Photo Drive** → paste your Google Drive student-upload folder URL and official Viewer-only photos folder URL → click **Test link** on each.
 8. **Download Pre-Event Backup:** On **Dashboard**, click **⬇ Download backup** and store the JSON encrypted offline.
 9. **Open Registration:** Toggle **Registration → Open** on Dashboard when ready to announce the link to students.
@@ -102,5 +105,5 @@ $env:SMOKE_BASE_URL="https://goonj-27.vercel.app"; node backend/scripts/live-smo
 Verify manually on one Android phone and one iPhone:
 1. Open `/landing` → schedule, venue, and announcements match what you published.
 2. Register one test committee roll → styled QR renders on `/pass` → switch phone to Airplane Mode → close & reopen PWA → QR pass still renders offline.
-3. Open `/booth` from `/pass` → take camera photo with event frame → save/share `1080×1350` JPEG.
+3. Open `/booth` from `/pass` → take camera photo with event frame → save/share `1080×1920` (`9:16`) JPEG.
 4. Scan that QR from `/admin` → **Approve (Gate Scanner)** → green **ENTRY APPROVED** on scan 1, red **ALREADY ENTERED** on scan 2 → reset the test pass afterwards via **Student Data → Reset Pass**.

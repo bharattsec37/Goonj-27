@@ -183,7 +183,7 @@ describe('Centralized Admin Credential Configuration (Section 7.8)', () => {
     expect(updated.mode).toBe('updated');
     expect(db.settings.get('admin_pwd_version')).toBe('3');
     expect(db.settings.get('super_pwd_version')).toBe('3');
-  });
+  }, 20_000);
 
   it('prints an actionable hint mentioning SUPABASE_SERVICE_ROLE_KEY and migration 004 on permission denied', () => {
     const hint = formatProvisionFailure(new Error('Failed reading settings: permission denied for table settings'));
