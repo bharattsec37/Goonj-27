@@ -13,13 +13,13 @@ export const MAX_FILE_ROWS = 5000;
 export const IMPORT_BATCH_SIZE = 500;
 
 /**
- * Matches Excel / CSV scientific-notation numbers such as "1.23E+11", "1.23e11", "123E+09", "9E-3"
- * without falsely flagging legitimate alphanumeric engineering roll numbers like "CS24E01" or "FE2026".
+ * Matches Excel's scientific-notation format ONLY (digit(s), optional decimals, E/e, plus sign, digits —
+ * e.g. "1.23E+11", "1E+05") so legitimate alphanumeric rolls like "21E045", "CS24E01", or "FE2026" are accepted.
  */
 export function isScientificNotation(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return false;
-  return /^[+-]?\d+(?:\.\d+)?e[+-]\d+$/i.test(s) || /^[+-]?\d+\.\d+e\d+$/i.test(s);
+  return /^[+-]?\d+(?:\.\d+)?[eE]\+\d+$/.test(s);
 }
 
 /** R1 roll normalization: trim, strip all internal whitespace, uppercase. */
@@ -92,8 +92,8 @@ export function stringifySpreadsheetCell(val) {
   }
   if (typeof val === 'number') {
     if (!Number.isFinite(val)) return '';
-    // Large numbers >= 1e12 or non-integers risk precision loss or Excel scientific notation
-    if (!Number.isInteger(val) || Math.abs(val) >= 1e12) {
+    // Large numbers >= 1e12 lose integer precision / serialize as Excel scientific notation (e.g. 1.23e+12)
+    if (Math.abs(val) >= 1e12) {
       return val.toExponential();
     }
     return String(val);

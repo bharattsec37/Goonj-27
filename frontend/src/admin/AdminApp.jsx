@@ -1,19 +1,21 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adminLogout, adminMe } from '../lib/api.js';
-import AddGallery from './AddGallery.jsx';
-import AdminAccess from './AdminAccess.jsx';
-import Branches from './Branches.jsx';
 import Dashboard from './Dashboard.jsx';
-import Guide from './Guide.jsx';
-import HomepageEditor from './HomepageEditor.jsx';
 import Login from './Login.jsx';
-import Logs from './Logs.jsx';
-import PhotoDrive from './PhotoDrive.jsx';
-import PhotoFrames from './PhotoFrames.jsx';
-import QrData from './QrData.jsx';
-import Scanner from './Scanner.jsx';
-import StudentsData from './StudentsData.jsx';
+
+// Lazy-load secondary admin views so initial Dashboard entry parses minimal JS
+const Scanner = lazy(() => import('./Scanner.jsx'));
+const AdminAccess = lazy(() => import('./AdminAccess.jsx'));
+const StudentsData = lazy(() => import('./StudentsData.jsx'));
+const QrData = lazy(() => import('./QrData.jsx'));
+const Branches = lazy(() => import('./Branches.jsx'));
+const HomepageEditor = lazy(() => import('./HomepageEditor.jsx'));
+const PhotoFrames = lazy(() => import('./PhotoFrames.jsx'));
+const PhotoDrive = lazy(() => import('./PhotoDrive.jsx'));
+const AddGallery = lazy(() => import('./AddGallery.jsx'));
+const Logs = lazy(() => import('./Logs.jsx'));
+const Guide = lazy(() => import('./Guide.jsx'));
 
 export const AdminCtx = createContext(null);
 export function useAdmin() {
@@ -173,7 +175,7 @@ export default function AdminApp() {
                 paddingBottom: 4,
               }}
             >
-              {PAGES.map((p) => (
+              {visiblePages.map((p) => (
                 <button
                   key={p.id}
                   className={`sub-tab-btn${page === p.id ? ' active' : ''}`}
@@ -187,7 +189,9 @@ export default function AdminApp() {
                 </button>
               ))}
             </div>
-            {renderPage()}
+            <Suspense fallback={<p className="loading-text">Loading section…</p>}>
+              {renderPage()}
+            </Suspense>
           </main>
         </div>
       </div>

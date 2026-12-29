@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import ErrorBanner from '../components/ErrorBanner.jsx';
 import { getFrames } from '../lib/api.js';
 
 const CANVAS_W = 1080;
-const CANVAS_H = 1350;
+const CANVAS_H = 1920;
 const MAX_SOURCE_DIM = 2048;
 
 function clamp(v, min, max) {
@@ -145,7 +146,7 @@ export default function PhotoBooth() {
     };
   }, [savedUrl]);
 
-  // Fetch full 1080x1350 frame ONLY when selected
+  // Fetch full 1080x1920 frame ONLY when selected
   useEffect(() => {
     if (selectedFrameId === null) {
       setOverlayImg(null);
@@ -300,7 +301,7 @@ export default function PhotoBooth() {
     [photoCanvas],
   );
 
-  // Render live 1080x1350 preview canvas
+  // Render live 1080x1920 preview canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !photoCanvas) return;
@@ -439,7 +440,10 @@ export default function PhotoBooth() {
         </Link>
       </header>
 
-      <main className="pass-main" style={{ maxWidth: 460, margin: '0 auto' }}>
+      <main
+        className="pass-main"
+        style={{ maxWidth: 460, margin: '0 auto', padding: '10px 12px 16px', gap: 8 }}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -449,15 +453,11 @@ export default function PhotoBooth() {
           aria-label="Choose photo file"
         />
 
-        {error && (
-          <div className="banner banner-error" role="alert" style={{ width: '100%', marginBottom: 12 }}>
-            {error}
-          </div>
-        )}
+        <ErrorBanner error={error} style={{ width: '100%' }} />
 
         {/* Camera permission denied help */}
         {cameraError === 'denied' && (
-          <div className="card stack-sm" style={{ width: '100%', marginBottom: 12 }} role="alert">
+          <div className="card stack-sm" style={{ width: '100%' }} role="alert">
             <strong style={{ color: 'var(--color-error)' }}>Camera permission denied</strong>
             <ul style={{ paddingLeft: 18, fontSize: '0.85rem', lineHeight: 1.6 }}>
               <li>
@@ -480,19 +480,19 @@ export default function PhotoBooth() {
         )}
 
         {cameraError && cameraError !== 'denied' && (
-          <div className="banner banner-waiting" role="alert" style={{ width: '100%', marginBottom: 12 }}>
+          <div className="banner banner-waiting" role="alert" style={{ width: '100%' }}>
             Camera unavailable ({cameraError}). You can pick a photo from your device below.
           </div>
         )}
 
-        {/* Stage 1: Initial chooser (neither camera active nor photo captured yet) */}
+        {/* Stage 1: Initial chooser */}
         {!cameraOpen && !photoCanvas && (
           <div
             className="card stack"
-            style={{ width: '100%', textAlign: 'center', marginTop: 12 }}
+            style={{ width: '100%', textAlign: 'center', marginTop: 8 }}
           >
             <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-primary)' }}>
-              Take an Event Photo
+              Take a 9:16 Story Photo
             </h2>
             <p className="text-muted" style={{ fontSize: '0.88rem' }}>
               Photos stay 100% on your phone — nothing is uploaded or stored on any server.
@@ -514,13 +514,17 @@ export default function PhotoBooth() {
           </div>
         )}
 
-        {/* Stage 2: Live camera viewfinder */}
+        {/* Stage 2: Live 9:16 camera viewfinder (fits screen height without scrolling) */}
         {cameraOpen && (
-          <div className="card stack-sm" style={{ width: '100%', padding: 12 }}>
+          <div className="card stack-sm" style={{ width: '100%', padding: 10 }}>
             <div
               style={{
-                width: '100%',
-                aspectRatio: '4 / 5',
+                aspectRatio: '9 / 16',
+                height: 'min(52dvh, 420px)',
+                maxHeight: '56dvh',
+                width: 'auto',
+                maxWidth: '100%',
+                margin: '0 auto',
                 background: '#000',
                 borderRadius: 8,
                 overflow: 'hidden',
@@ -546,7 +550,7 @@ export default function PhotoBooth() {
               <button
                 type="button"
                 className="btn btn-primary"
-                style={{ flex: 2 }}
+                style={{ flex: 2, minHeight: 40 }}
                 onClick={handleCaptureFromVideo}
               >
                 📸 Capture
@@ -554,7 +558,7 @@ export default function PhotoBooth() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1 }}
+                style={{ flex: 1, minHeight: 40 }}
                 onClick={() => startCamera(facingMode === 'user' ? 'environment' : 'user')}
                 aria-label="Switch front or back camera"
               >
@@ -566,7 +570,7 @@ export default function PhotoBooth() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1, fontSize: '0.84rem' }}
+                style={{ flex: 1, minHeight: 36, fontSize: '0.82rem' }}
                 onClick={() => fileInputRef.current?.click()}
               >
                 🖼 Pick file
@@ -574,7 +578,7 @@ export default function PhotoBooth() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1, fontSize: '0.84rem' }}
+                style={{ flex: 1, minHeight: 36, fontSize: '0.82rem' }}
                 onClick={stopCamera}
               >
                 Cancel
@@ -583,34 +587,35 @@ export default function PhotoBooth() {
           </div>
         )}
 
-        {/* Stage 3: 4:5 (1080x1350) Pan/Zoom & Frame Composer */}
+        {/* Stage 3: 9:16 (1080x1920) Pan/Zoom & Frame Composer — sized to fit viewport without scrolling to Save */}
         {photoCanvas && !cameraOpen && (
-          <div className="stack-sm" style={{ width: '100%' }}>
+          <div className="stack-sm" style={{ width: '100%', gap: 8 }}>
             <div
               className="card"
               style={{
-                padding: 10,
+                padding: '8px 10px',
                 width: '100%',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: 8,
+                gap: 6,
               }}
             >
               <canvas
                 ref={canvasRef}
                 width={CANVAS_W}
                 height={CANVAS_H}
-                aria-label="Photo Booth 1080x1350 preview canvas"
+                aria-label="Photo Booth 1080x1920 preview canvas"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 style={{
-                  width: '100%',
-                  maxWidth: 340,
-                  height: 'auto',
-                  aspectRatio: '4 / 5',
+                  aspectRatio: '9 / 16',
+                  height: 'min(45dvh, 390px)',
+                  maxHeight: '68dvh',
+                  width: 'auto',
+                  maxWidth: '100%',
                   borderRadius: 8,
                   touchAction: 'none',
                   cursor: 'grab',
@@ -619,7 +624,7 @@ export default function PhotoBooth() {
               />
 
               <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <label htmlFor="booth-zoom" style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                <label htmlFor="booth-zoom" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
                   Zoom
                 </label>
                 <input
@@ -640,7 +645,7 @@ export default function PhotoBooth() {
                 <button
                   type="button"
                   className="page-btn"
-                  style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.78rem' }}
+                  style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.75rem' }}
                   onClick={() => {
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
@@ -649,17 +654,24 @@ export default function PhotoBooth() {
                   Reset
                 </button>
               </div>
-              <p className="text-muted" style={{ fontSize: '0.76rem' }}>
-                Drag photo to position · Pinch or slide to zoom (4:5 · 1080×1350)
+              <p className="text-muted" style={{ fontSize: '0.73rem', margin: 0 }}>
+                Drag to position · Pinch or slide to zoom (9:16 · 1080×1920)
               </p>
             </div>
 
             {/* Frame selector strip (thumbnails first, full frame fetched on selection) */}
-            <div className="card stack-sm" style={{ padding: 12, width: '100%' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: '0.88rem' }}>Choose frame</strong>
+            <div className="card" style={{ padding: '8px 10px', width: '100%' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 6,
+                }}
+              >
+                <strong style={{ fontSize: '0.82rem' }}>Choose frame</strong>
                 {overlayLoading && (
-                  <span className="text-muted" style={{ fontSize: '0.76rem' }}>
+                  <span className="text-muted" style={{ fontSize: '0.74rem' }}>
                     Loading frame…
                   </span>
                 )}
@@ -670,9 +682,9 @@ export default function PhotoBooth() {
                 aria-label="Photo frames"
                 style={{
                   display: 'flex',
-                  gap: 8,
+                  gap: 6,
                   overflowX: 'auto',
-                  paddingBottom: 4,
+                  paddingBottom: 2,
                 }}
               >
                 <button
@@ -682,8 +694,8 @@ export default function PhotoBooth() {
                   onClick={() => setSelectedFrameId(null)}
                   style={{
                     flexShrink: 0,
-                    width: 78,
-                    padding: 6,
+                    width: 60,
+                    padding: 4,
                     borderRadius: 8,
                     border:
                       selectedFrameId === null
@@ -693,20 +705,20 @@ export default function PhotoBooth() {
                       selectedFrameId === null ? 'var(--color-info-bg)' : 'var(--color-bg)',
                     cursor: 'pointer',
                     textAlign: 'center',
-                    fontSize: '0.76rem',
+                    fontSize: '0.7rem',
                     fontWeight: 600,
                   }}
                 >
                   <div
                     style={{
-                      width: '100%',
-                      aspectRatio: '4 / 5',
+                      width: 36,
+                      aspectRatio: '9 / 16',
+                      margin: '0 auto 3px',
                       borderRadius: 4,
                       background: 'var(--color-surface)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      marginBottom: 4,
                     }}
                   >
                     ∅
@@ -725,8 +737,8 @@ export default function PhotoBooth() {
                       onClick={() => setSelectedFrameId(frame.id)}
                       style={{
                         flexShrink: 0,
-                        width: 78,
-                        padding: 6,
+                        width: 60,
+                        padding: 4,
                         borderRadius: 8,
                         border: selected
                           ? '2px solid var(--color-primary)'
@@ -734,7 +746,7 @@ export default function PhotoBooth() {
                         background: selected ? 'var(--color-info-bg)' : 'var(--color-bg)',
                         cursor: 'pointer',
                         textAlign: 'center',
-                        fontSize: '0.75rem',
+                        fontSize: '0.7rem',
                         fontWeight: 600,
                       }}
                     >
@@ -744,12 +756,13 @@ export default function PhotoBooth() {
                         loading="lazy"
                         crossOrigin="anonymous"
                         style={{
-                          width: '100%',
-                          aspectRatio: '4 / 5',
+                          width: 36,
+                          aspectRatio: '9 / 16',
                           objectFit: 'contain',
                           borderRadius: 4,
                           background: 'var(--color-surface)',
-                          marginBottom: 4,
+                          margin: '0 auto 3px',
+                          display: 'block',
                         }}
                       />
                       <span
@@ -771,6 +784,7 @@ export default function PhotoBooth() {
             <button
               type="button"
               className="btn btn-primary btn-full"
+              style={{ minHeight: 42 }}
               disabled={saving || overlayLoading}
               onClick={handleSavePhoto}
             >
@@ -781,7 +795,7 @@ export default function PhotoBooth() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1, fontSize: '0.84rem' }}
+                style={{ flex: 1, minHeight: 36, fontSize: '0.82rem' }}
                 onClick={() => startCamera(facingMode)}
               >
                 📷 Retake
@@ -789,7 +803,7 @@ export default function PhotoBooth() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1, fontSize: '0.84rem' }}
+                style={{ flex: 1, minHeight: 36, fontSize: '0.82rem' }}
                 onClick={() => fileInputRef.current?.click()}
               >
                 🖼 Pick another
@@ -797,11 +811,11 @@ export default function PhotoBooth() {
             </div>
 
             {savedUrl && (
-              <div className="card stack-sm" style={{ padding: 12, textAlign: 'center' }}>
-                <strong style={{ color: 'var(--color-success)', fontSize: '0.88rem' }}>
-                  ✓ Photo ready (1080×1350 JPEG)
+              <div className="card stack-sm" style={{ padding: 10, textAlign: 'center' }}>
+                <strong style={{ color: 'var(--color-success)', fontSize: '0.86rem' }}>
+                  ✓ Photo ready (1080×1920 JPEG)
                 </strong>
-                <p className="text-muted" style={{ fontSize: '0.78rem' }}>
+                <p className="text-muted" style={{ fontSize: '0.76rem' }}>
                   iPhone / iPad tip: if the file opened in Downloads, press & hold the image below
                   and tap <strong>Save to Photos</strong>.
                 </p>
@@ -809,7 +823,8 @@ export default function PhotoBooth() {
                   src={savedUrl}
                   alt="Saved Photo Booth result"
                   style={{
-                    maxWidth: 160,
+                    maxWidth: 140,
+                    aspectRatio: '9 / 16',
                     margin: '0 auto',
                     borderRadius: 6,
                     border: '1px solid var(--color-border)',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import ErrorBanner from '../components/ErrorBanner.jsx';
 import {
   addBranch,
@@ -19,7 +19,8 @@ export default function Branches() {
   const [statsByBranch, setStatsByBranch] = useState(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [banner, setBanner] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
 
   const [newName, setNewName] = useState('');
   const [adding, setAdding] = useState(false);
@@ -30,8 +31,8 @@ export default function Branches() {
   const [uploadBranch, setUploadBranch] = useState(null);
   const [viewBranch, setViewBranch] = useState(null);
 
-  async function load() {
-    setLoading(true);
+  const load = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     setError(null);
     const [bRes, sRes] = await Promise.all([listBranchesAdmin(), getBranchStats()]);
     setLoading(false);
@@ -42,52 +43,54 @@ export default function Branches() {
     setBranches(bRes.branches);
     if (sRes.ok && Array.isArray(sRes.branches)) {
       setStatsByBranch(new Map(sRes.branches.map((item) => [item.branch_id, item])));
+    } else if (!sRes.ok) {
+      setActionError(sRes);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    load();
-  }, []);
+    load(true);
+  }, [load]);
 
   async function handleAdd(e) {
     e.preventDefault();
     if (!newName.trim()) return;
     setAdding(true);
+    setActionError(null);
     const res = await addBranch(newName.trim());
     setAdding(false);
     if (res.ok) {
-      setBanner({ type: 'success', msg: `Branch "${newName.trim()}" added.` });
+      setSuccessMsg(`Branch "${newName.trim()}" added.`);
       setNewName('');
-      load();
+      load(false);
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setActionError(res);
     }
   }
 
   async function handleSaveRename(id) {
     if (!editingName.trim()) return;
+    setActionError(null);
     const res = await updateBranch(id, { name: editingName.trim() });
     if (res.ok) {
       setEditingId(null);
       setEditingName('');
-      setBanner({ type: 'success', msg: 'Branch renamed.' });
-      load();
+      setSuccessMsg('Branch renamed.');
+      load(false);
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setActionError(res);
     }
   }
 
   async function handleToggleActive(branch) {
+    setActionError(null);
     const next = !branch.active;
     const res = await updateBranch(branch.id, { active: next });
     if (res.ok) {
-      setBanner({
-        type: 'success',
-        msg: `Branch "${branch.name}" ${next ? 'activated' : 'deactivated'}.`,
-      });
-      load();
+      setSuccessMsg(`Branch "${branch.name}" ${next ? 'activated' : 'deactivated'}.`);
+      load(false);
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setActionError(res);
     }
   }
 
@@ -100,8 +103,8 @@ export default function Branches() {
     setBranches(next);
     const res = await reorderBranches(next.map((b) => b.id));
     if (!res.ok) {
-      setBanner({ type: 'error', msg: res.message || 'Could not reorder branches.' });
-      load();
+      setActionError(res);
+      load(false);
     }
   }
 
@@ -110,26 +113,27 @@ export default function Branches() {
     const inMaster = st?.in_master ?? 0;
     const regCount = st?.registered ?? 0;
     const typed = window.prompt(
-      `Delete ALL ${inMaster} master roll rows for "${branch.name}"?\n\n` +
-        `${regCount} already-registered student(s) in this branch will keep their active passes.\n\n` +
+      `Delete master roll rows for "${branch.name}" (${inMaster} total)?\n\n` +
+        `${regCount} already-registered student(s) in this branch will keep both their active passes and their master recovery rows.\n\n` +
         `Type DELETE BRANCH DATA to confirm:`,
     );
     if (typed !== 'DELETE BRANCH DATA') return;
 
+    setActionError(null);
     const res = await clearBranchStudents(branch.id);
     if (res.ok) {
-      setBanner({
-        type: 'success',
-        msg: `Deleted ${res.deleted} master roll(s) from "${branch.name}" (${res.preserved_registrations} registered pass(es) preserved).`,
-      });
-      load();
+      const kept = res.kept_registered ?? res.preserved_registrations ?? 0;
+      setSuccessMsg(
+        `Deleted ${res.deleted} master roll(s) from "${branch.name}" (${kept} registered master row(s) kept).`,
+      );
+      load(false);
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Could not clear branch data.' });
+      setActionError(res);
     }
   }
 
   if (loading) return <p className="loading-text">Loading…</p>;
-  if (error) return <ErrorBanner error={error} onRetry={load} />;
+  if (error) return <ErrorBanner error={error} onRetry={() => load(true)} />;
 
   return (
     <div className="stack">
@@ -139,12 +143,11 @@ export default function Branches() {
           stats={statsByBranch.get(uploadBranch.id)}
           isSuper={me.is_super}
           onClose={() => setUploadBranch(null)}
-          onCompleted={() => {
-            setBanner({
-              type: 'success',
-              msg: `Student roll data updated for "${uploadBranch.name}".`,
-            });
-            load();
+          onCompleted={({ branch: b, summary }) => {
+            setSuccessMsg(
+              `Student roll data updated for "${b.name}" (${summary.added} added, ${summary.updated} updated, ${summary.unchanged} unchanged).`,
+            );
+            load(false);
           }}
         />
       )}
@@ -153,7 +156,7 @@ export default function Branches() {
         <BranchStudentsModal
           branch={viewBranch}
           onClose={() => setViewBranch(null)}
-          onChanged={load}
+          onChanged={() => load(false)}
         />
       )}
 
@@ -165,13 +168,16 @@ export default function Branches() {
         </p>
       </div>
 
-      {banner && (
-        <div className={`banner banner-${banner.type}`} role="alert">
-          {banner.msg}
+      <ErrorBanner error={actionError} />
+
+      {successMsg && (
+        <div className="banner banner-success" role="status">
+          {successMsg}
           <button
+            type="button"
             className="btn-link"
             style={{ marginLeft: 8, fontSize: '0.8rem' }}
-            onClick={() => setBanner(null)}
+            onClick={() => setSuccessMsg(null)}
           >
             ✕
           </button>

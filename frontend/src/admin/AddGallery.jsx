@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ErrorBanner from '../components/ErrorBanner.jsx';
 import {
   deleteGalleryItem,
   listGalleryAdmin,
@@ -104,7 +105,10 @@ export default function AddGallery() {
       });
       setProgress(50);
 
-      if (!res.ok) throw new Error(res.message || 'Upload URL request failed');
+      if (!res.ok) {
+        setBanner({ type: 'error', err: res, msg: res.message || 'Upload URL request failed' });
+        return;
+      }
 
       await Promise.all([
         uploadBlob(res.thumb_upload_url, thumbBlob),
@@ -134,7 +138,7 @@ export default function AddGallery() {
         ),
       );
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Could not update homepage flag.' });
+      setBanner({ type: 'error', err: res, msg: res.message || 'Could not update homepage flag.' });
     }
   }
 
@@ -145,7 +149,7 @@ export default function AddGallery() {
       setBanner({ type: 'success', msg: 'Deleted.' });
       load();
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setBanner({ type: 'error', err: res, msg: res.message });
     }
   }
 
@@ -168,19 +172,22 @@ export default function AddGallery() {
         </p>
       </div>
 
-      {banner && (
-        <div className={`banner banner-${banner.type}`} role="alert">
-          {banner.msg}
-          <button
-            type="button"
-            className="btn-link"
-            style={{ marginLeft: 8, fontSize: '0.8rem' }}
-            onClick={() => setBanner(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      {banner &&
+        (banner.type === 'error' ? (
+          <ErrorBanner error={banner.err || banner.msg} />
+        ) : (
+          <div className={`banner banner-${banner.type}`} role="status">
+            {banner.msg}
+            <button
+              type="button"
+              className="btn-link"
+              style={{ marginLeft: 8, fontSize: '0.8rem' }}
+              onClick={() => setBanner(null)}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
 
       <div className="card stack-sm">
         <h3 style={{ fontWeight: 700 }}>Upload photo</h3>

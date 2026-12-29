@@ -89,7 +89,7 @@ export default function HomepageEditor() {
       }
       load();
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Could not publish homepage.' });
+      setBanner({ type: 'error', err: res, msg: res.message || 'Could not publish homepage.' });
     }
   }
 
@@ -107,7 +107,7 @@ export default function HomepageEditor() {
       if (revRes.ok) setRevisions(revRes.revisions || []);
       load();
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Revert failed.' });
+      setBanner({ type: 'error', err: res, msg: res.message || 'Revert failed.' });
     }
   }
 
@@ -127,7 +127,7 @@ export default function HomepageEditor() {
       });
       load();
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Reset failed.' });
+      setBanner({ type: 'error', err: res, msg: res.message || 'Reset failed.' });
     }
   }
 
@@ -139,7 +139,7 @@ export default function HomepageEditor() {
         prev.map((p) => (p.id === photo.id ? { ...p, show_on_homepage: next } : p)),
       );
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Failed to update photo flag.' });
+      setBanner({ type: 'error', err: res, msg: res.message || 'Failed to update photo flag.' });
     }
   }
 
@@ -201,19 +201,22 @@ export default function HomepageEditor() {
         </div>
       </div>
 
-      {banner && (
-        <div className={`banner banner-${banner.type}`} role="alert">
-          {banner.msg}
-          <button
-            type="button"
-            className="btn-link"
-            style={{ marginLeft: 8, fontSize: '0.8rem' }}
-            onClick={() => setBanner(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      {banner &&
+        (banner.type === 'error' ? (
+          <ErrorBanner error={banner.err || banner.msg} />
+        ) : (
+          <div className={`banner banner-${banner.type}`} role="status">
+            {banner.msg}
+            <button
+              type="button"
+              className="btn-link"
+              style={{ marginLeft: 8, fontSize: '0.8rem' }}
+              onClick={() => setBanner(null)}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
 
       {/* Revisions drawer */}
       {showRevisions && (

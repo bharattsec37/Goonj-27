@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ErrorBanner from '../components/ErrorBanner.jsx';
 import { adminLogin } from '../lib/api.js';
 
 export default function Login({ onSuccess }) {
@@ -21,7 +22,7 @@ export default function Login({ onSuccess }) {
     if (res.ok) {
       onSuccess({ id: res.id, name: res.name, is_super: res.is_super });
     } else {
-      setError(res.message || 'Login failed.');
+      setError(res);
     }
   }
 
@@ -43,9 +44,7 @@ export default function Login({ onSuccess }) {
             Goonj — Admin Panel
           </h1>
 
-          {error && (
-            <div className="banner banner-error" role="alert">{error}</div>
-          )}
+          <ErrorBanner error={error} />
 
           <div className="form-group">
             <label className="form-label" htmlFor="admin-id">Admin ID</label>

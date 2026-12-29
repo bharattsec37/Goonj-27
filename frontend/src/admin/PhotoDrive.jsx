@@ -73,7 +73,7 @@ export default function PhotoDrive() {
       setMainUrl(res.main_drive_url || '');
       setBanner({ type: 'success', msg: 'Event Photo Drive links updated.' });
     } else {
-      setBanner({ type: 'error', msg: res.message || 'Could not update Drive links.' });
+      setBanner({ type: 'error', err: res, msg: res.message || 'Could not update Drive links.' });
     }
   }
 
@@ -93,19 +93,22 @@ export default function PhotoDrive() {
         </p>
       </div>
 
-      {banner && (
-        <div className={`banner banner-${banner.type}`} role="alert">
-          {banner.msg}
-          <button
-            type="button"
-            className="btn-link"
-            style={{ marginLeft: 8, fontSize: '0.8rem' }}
-            onClick={() => setBanner(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      {banner &&
+        (banner.type === 'error' ? (
+          <ErrorBanner error={banner.err || banner.msg} />
+        ) : (
+          <div className={`banner banner-${banner.type}`} role="status">
+            {banner.msg}
+            <button
+              type="button"
+              className="btn-link"
+              style={{ marginLeft: 8, fontSize: '0.8rem' }}
+              onClick={() => setBanner(null)}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
 
       <form className="card stack" onSubmit={handleSave} noValidate>
         <div className="form-group">

@@ -175,7 +175,7 @@ export default function PassScreen() {
             📸 Event Photo Booth
           </strong>
           <p className="text-muted" style={{ fontSize: '0.82rem' }}>
-            Snap a 4:5 photo with official event frames — saved directly on your phone.
+            Snap a 9:16 story photo with official event frames — saved directly on your phone.
           </p>
           <Link to="/booth" className="btn btn-secondary btn-full">
             Open Photo Booth →

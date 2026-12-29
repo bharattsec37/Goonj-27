@@ -68,6 +68,7 @@ async function req(method, path, body) {
     const isServer = res.status >= 500;
     return {
       ...json,
+      requestId: json.requestId || res.headers.get('x-request-id') || undefined,
       kind: isServer ? 'server' : 'business',
       retryable: isServer,
     };
@@ -173,11 +174,12 @@ export function listRollMaster(params = {}) {
 export function addRollOne(data) {
   return req('POST', '/api/admin/roll-master', data);
 }
-export function addRollBulk(rows, event_id) {
-  return req('POST', '/api/admin/roll-master', { rows, event_id });
-}
-export function deleteRollOne(roll_no, event_id) {
-  return req('DELETE', '/api/admin/roll-master', { roll_no, event_id });
+export function deleteRollOne(roll_no, event_id, branch_id) {
+  return req('DELETE', '/api/admin/roll-master', {
+    roll_no,
+    ...(event_id ? { event_id } : {}),
+    ...(branch_id ? { branch_id } : {}),
+  });
 }
 export function deleteRollAll(event_id) {
   return req('DELETE', '/api/admin/roll-master', { all: true, event_id, confirm: 'DELETE ALL' });
@@ -249,6 +251,18 @@ export function downloadBranchTemplate(branchId) {
 }
 export function importBranchStudentsBatch(branchId, payload) {
   return req('POST', `/api/admin/branches/${encodeURIComponent(branchId)}/import`, payload);
+}
+export function previewBranchConflicts(branchId, rolls, event_id) {
+  return req('POST', `/api/admin/branches/${encodeURIComponent(branchId)}/preview-conflicts`, {
+    rolls,
+    ...(event_id ? { event_id } : {}),
+  });
+}
+export function finalizeBranchReplace(branchId, import_id, event_id) {
+  return req('POST', `/api/admin/branches/${encodeURIComponent(branchId)}/import/finalize`, {
+    import_id,
+    ...(event_id ? { event_id } : {}),
+  });
 }
 export function deleteBranchStudentOne(branchId, roll_no, event_id) {
   return req('DELETE', `/api/admin/branches/${encodeURIComponent(branchId)}/students`, {

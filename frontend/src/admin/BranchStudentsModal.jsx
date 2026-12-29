@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import ErrorBanner from '../components/ErrorBanner.jsx';
 import { deleteBranchStudentOne, listBranchStudents } from '../lib/api.js';
 
 export default function BranchStudentsModal({ branch, onClose, onChanged }) {
@@ -6,9 +7,11 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
   const [total, setTotal] = useState(0);
   const [registeredCount, setRegisteredCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
+  const [qInput, setQInput] = useState('');
+  const [appliedQ, setAppliedQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const mountedRef = useRef(false);
   const LIMIT = 25;
 
   const load = useCallback(
@@ -24,8 +27,9 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
         setTotal(res.total);
         setRegisteredCount(res.registered_count ?? 0);
         setPage(nextPage);
+        setAppliedQ(search.trim());
       } else {
-        setError(res.message || 'Could not load students.');
+        setError(res);
       }
     },
     [branch.id],
@@ -34,6 +38,20 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
   useEffect(() => {
     load(1, '');
   }, [load]);
+
+  // 300ms debounced search
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      if (qInput.trim() !== appliedQ) {
+        load(1, qInput);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [qInput, appliedQ, load]);
 
   async function handleDeleteOne(rollNo) {
     if (
@@ -46,9 +64,9 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
     const res = await deleteBranchStudentOne(branch.id, rollNo);
     if (res.ok) {
       onChanged();
-      load(page, q);
+      load(page, appliedQ);
     } else {
-      setError(res.message || 'Failed to delete student row.');
+      setError(res);
     }
   }
 
@@ -74,26 +92,22 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
           </button>
         </div>
 
-        {error && (
-          <div className="banner banner-error" role="alert" style={{ marginBottom: 10 }}>
-            {error}
-          </div>
-        )}
+        <ErrorBanner error={error} onRetry={() => load(page, appliedQ)} style={{ marginBottom: 10 }} />
 
         <form
           className="search-row"
           style={{ marginBottom: 10 }}
           onSubmit={(e) => {
             e.preventDefault();
-            load(1, q);
+            load(1, qInput);
           }}
         >
           <input
             type="search"
             className="search-input"
             placeholder="Search roll no., name, year, or section…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
             aria-label="Search branch students"
           />
           <button type="submit" className="btn btn-primary" style={{ padding: '0 16px' }}>
@@ -119,7 +133,10 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
                 <tbody>
                   {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', color: 'var(--color-text-muted)' }}>
+                      <td
+                        colSpan={5}
+                        style={{ textAlign: 'center', color: 'var(--color-text-muted)' }}
+                      >
                         No student rows in this branch.
                       </td>
                     </tr>
@@ -156,7 +173,7 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
                   type="button"
                   className="page-btn"
                   disabled={page <= 1}
-                  onClick={() => load(page - 1, q)}
+                  onClick={() => load(page - 1, appliedQ)}
                 >
                   ‹
                 </button>
@@ -164,7 +181,7 @@ export default function BranchStudentsModal({ branch, onClose, onChanged }) {
                   type="button"
                   className="page-btn"
                   disabled={page >= totalPages}
-                  onClick={() => load(page + 1, q)}
+                  onClick={() => load(page + 1, appliedQ)}
                 >
                   ›
                 </button>

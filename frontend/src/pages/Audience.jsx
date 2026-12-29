@@ -33,21 +33,33 @@ export default function Audience() {
     if (saved) navigate('/pass', { replace: true });
   }, [navigate]);
 
-  const loadEventConfig = useCallback(() => {
+  const loadEventConfig = useCallback(async () => {
     setConfigErr(null);
-    getConfig().then((res) => {
-      if (res.ok) {
-        setConfig(res);
-        setBranch((prev) => prev || (res.branches.length > 0 ? String(res.branches[0].id) : ''));
-      } else {
-        setConfigErr(res);
+    const siteRes = await getPublicSite();
+    if (siteRes.ok && siteRes.event && Array.isArray(siteRes.branches)) {
+      setConfig({ ok: true, event: siteRes.event, branches: siteRes.branches });
+      setBranch((prev) =>
+        prev || (siteRes.branches.length > 0 ? String(siteRes.branches[0].id) : ''),
+      );
+      if (Array.isArray(siteRes.announcements)) {
+        setAnnouncements(siteRes.announcements);
       }
-    });
-    getPublicSite().then((res) => {
-      if (res.ok && Array.isArray(res.announcements)) {
-        setAnnouncements(res.announcements);
-      }
-    });
+      return;
+    }
+
+    if (siteRes.ok && Array.isArray(siteRes.announcements)) {
+      setAnnouncements(siteRes.announcements);
+    }
+
+    const cfgRes = await getConfig();
+    if (cfgRes.ok) {
+      setConfig(cfgRes);
+      setBranch((prev) =>
+        prev || (cfgRes.branches.length > 0 ? String(cfgRes.branches[0].id) : ''),
+      );
+    } else {
+      setConfigErr(cfgRes);
+    }
   }, []);
 
   useEffect(() => {

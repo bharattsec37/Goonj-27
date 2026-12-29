@@ -1,28 +1,49 @@
 /**
- * Displays structured offline, server, and business errors clearly (D2)
- * without resetting user-typed form fields.
+ * Displays structured offline, server, and business errors clearly (D2 & Step 0.5)
+ * without resetting user-typed form fields. Always displays the error code and
+ * request reference ID in small monospace text when present.
  */
-export default function ErrorBanner({ error, onRetry, children }) {
+export default function ErrorBanner({ error, onRetry, style, children }) {
   if (!error) return null;
 
-  const isInfo = error.code === 'NO_MASTER_NAME';
-  const isOffline = error.kind === 'offline';
-  const isServer = error.kind === 'server';
+  const normalized =
+    typeof error === 'string'
+      ? { message: error }
+      : error;
+
+  const isInfo = normalized.code === 'NO_MASTER_NAME';
+  const isOffline = normalized.kind === 'offline';
+  const isServer = normalized.kind === 'server';
+  const hasMeta = Boolean(normalized.code || normalized.requestId);
 
   return (
-    <div className={`banner ${isInfo ? 'banner-info' : 'banner-error'}`} role="alert">
+    <div
+      className={`banner ${isInfo ? 'banner-info' : 'banner-error'}`}
+      role="alert"
+      style={style}
+    >
       <div>
         {isOffline && <strong>Offline: </strong>}
-        {error.message}
+        {normalized.message || 'Something went wrong. Please try again.'}
         {children}
       </div>
-      {isServer && error.code && (
-        <div style={{ fontSize: '0.78rem', marginTop: 4, opacity: 0.85, fontFamily: 'monospace' }}>
-          Code: {error.code}
-          {error.requestId ? ` · Ref: ${error.requestId}` : ''}
+      {hasMeta && (
+        <div
+          data-testid="error-meta"
+          style={{
+            fontSize: '0.76rem',
+            marginTop: 4,
+            opacity: 0.85,
+            fontFamily: 'monospace',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {normalized.code ? `Code: ${normalized.code}` : ''}
+          {normalized.code && normalized.requestId ? ' · ' : ''}
+          {normalized.requestId ? `Ref: ${normalized.requestId}` : ''}
         </div>
       )}
-      {onRetry && (isOffline || isServer || error.retryable) && (
+      {onRetry && (isOffline || isServer || normalized.retryable) && (
         <div style={{ marginTop: 8 }}>
           <button
             type="button"

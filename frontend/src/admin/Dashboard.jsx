@@ -235,6 +235,7 @@ export default function Dashboard({ onNavigate }) {
   const admin = useAdmin();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [toggling, setToggling] = useState(false);
   const [showNewEvt, setShowNewEvt] = useState(false);
   const [showEditEvt, setShowEditEvt] = useState(false);
@@ -253,6 +254,7 @@ export default function Dashboard({ onNavigate }) {
   async function handleToggle() {
     if (!data) return;
     setToggling(true);
+    setActionError(null);
     const next = !data.event.registration_open;
     const res = await toggleRegistration(data.event.id, next);
     setToggling(false);
@@ -265,7 +267,7 @@ export default function Dashboard({ onNavigate }) {
           : d.checklist,
       }));
     } else {
-      alert(res.message || 'Failed to update.');
+      setActionError(res);
     }
   }
 
@@ -281,9 +283,33 @@ export default function Dashboard({ onNavigate }) {
   if (!data) return <p className="loading-text">Loading…</p>;
 
   const c = data.counters;
+  const missingMigrations =
+    data.schema && !data.schema.schema_ok
+      ? (data.schema.migrations || []).filter((m) => !m.ok)
+      : [];
 
   return (
     <div>
+      {missingMigrations.length > 0 && (
+        <div
+          className="banner banner-waiting"
+          role="alert"
+          data-testid="schema-behind-banner"
+          style={{ marginBottom: 14 }}
+        >
+          <strong>
+            Database is behind: run migration {missingMigrations.map((m) => m.id).join(', ')}
+          </strong>
+          <div style={{ fontSize: '0.8rem', marginTop: 4 }}>
+            Paste and execute{' '}
+            {missingMigrations.map((m) => m.file).join(', ')} in the Supabase SQL Editor, or run{' '}
+            <code>npm run db:check</code> for full details.
+          </div>
+        </div>
+      )}
+
+      <ErrorBanner error={actionError} style={{ marginBottom: 12 }} />
+
       {showEditEvt && (
         <EditEventModal
           event={data.event}

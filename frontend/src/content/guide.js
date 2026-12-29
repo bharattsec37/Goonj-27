@@ -77,12 +77,12 @@ export const guideSections = [
       },
       {
         what: 'Upload branch-wise student lists (.csv / .xlsx, column mapper, merge mode), download CSV template, or view branch students',
-        where: 'Admin Panel → Branches → Branch cards (Upload / Template / View list)',
+        where: 'Admin Panel → Branches → Branch cards (or QR data → Roll master)',
         who: 'Any Admin',
         redeploy: 'No',
       },
       {
-        what: 'Replace all master roll data for a branch, clear branch data, or move conflicting rolls across branches',
+        what: 'Replace all master roll data for a branch (session-finalized, keeps registered students’ master rows), clear branch data, or move conflicting rolls across branches',
         where: 'Admin Panel → Branches → Upload (Replace mode / Move conflicts) or Delete data',
         who: 'Super Admin',
         superOnly: true,
@@ -108,7 +108,7 @@ export const guideSections = [
         redeploy: 'No',
       },
       {
-        what: 'Add, replace (cache-busted version bump), reorder, hide, or remove 4:5 (1080×1350) transparent Photo Booth frames (max 12)',
+        what: 'Add, replace (cache-busted version bump), reorder, hide, or remove 9:16 (1080×1920 ±1%, ≤ 350 KB WebP + 200×356 thumb) transparent story Photo Booth frames (max 12), toggle Story safe-zone overlay, or download 1080×1920 template PNG',
         where: 'Admin Panel → Photo frames',
         who: 'Super Admin',
         superOnly: true,
@@ -164,6 +164,12 @@ export const guideSections = [
         where: 'backend/config/admin-credentials.local.json → npm run provision',
         who: 'Super Admin',
         superOnly: true,
+        redeploy: 'No',
+      },
+      {
+        what: 'Verify Supabase database migrations (001–009) match expected schema',
+        where: 'npm run db:check (or Admin Panel → Dashboard schema warning banner / GET /api/health schema_ok)',
+        who: 'Maintainer / Any Admin',
         redeploy: 'No',
       },
       {

@@ -58,7 +58,7 @@ export default function AdminAccess() {
       setAddName('');
       load();
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setBanner({ type: 'error', err: res, msg: res.message });
     }
   }
 
@@ -66,7 +66,7 @@ export default function AdminAccess() {
     if (!window.confirm(`${active ? 'Deactivate' : 'Reactivate'} admin "${id}"?`)) return;
     const res = await setAdminActive(id, !active);
     if (res.ok) load();
-    else setBanner({ type: 'error', msg: res.message });
+    else setBanner({ type: 'error', err: res, msg: res.message });
   }
 
   async function handleChangeCommonPw(e) {
@@ -92,7 +92,7 @@ export default function AdminAccess() {
       });
       setNewAdminPw('');
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setBanner({ type: 'error', err: res, msg: res.message });
     }
   }
 
@@ -119,7 +119,7 @@ export default function AdminAccess() {
       });
       setNewSuperPw('');
     } else {
-      setBanner({ type: 'error', msg: res.message });
+      setBanner({ type: 'error', err: res, msg: res.message });
     }
   }
 
@@ -130,18 +130,21 @@ export default function AdminAccess() {
     <div className="stack">
       <h2 style={{ fontWeight: 700, color: 'var(--color-primary)' }}>Admin Access</h2>
 
-      {banner && (
-        <div className={`banner banner-${banner.type}`} role="alert">
-          {banner.msg}
-          <button
-            className="btn-link"
-            style={{ marginLeft: 8, fontSize: '0.8rem' }}
-            onClick={() => setBanner(null)}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      {banner &&
+        (banner.type === 'error' ? (
+          <ErrorBanner error={banner.err || banner.msg} />
+        ) : (
+          <div className={`banner banner-${banner.type}`} role="status">
+            {banner.msg}
+            <button
+              className="btn-link"
+              style={{ marginLeft: 8, fontSize: '0.8rem' }}
+              onClick={() => setBanner(null)}
+            >
+              ✕
+            </button>
+          </div>
+        ))}
 
       <div className="admin-table-wrap">
         <table className="admin-table">
