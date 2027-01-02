@@ -1,7 +1,7 @@
 -- =============================================================
--- Goonj Pass — Migration 002: Function Lockdown, pgcrypto Path & Gallery Bucket
+-- Goonj Pass - Migration 002: Function Lockdown, pgcrypto Path & Gallery Bucket
 -- Run in Supabase SQL Editor AFTER 001_init.sql.
--- Safe and additive: modifies privileges, search_path, and storage bucket config only.
+-- Safe, additive & idempotent: modifies privileges, search_path, and storage bucket config only.
 -- =============================================================
 
 -- 1. Revoke default PUBLIC / anon / authenticated execution on every function

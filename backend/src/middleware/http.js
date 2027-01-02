@@ -60,6 +60,7 @@ export function errorHandler({ logger, secureCookies, clearCookie }) {
   // Express identifies error handlers by their 4 parameters.
   // eslint-disable-next-line no-unused-vars
   return (err, req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
     const schemaErr = !(err instanceof AppError) ? translateMissingSchemaError(err) : null;
     const effective = schemaErr ?? err;
 

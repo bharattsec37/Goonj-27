@@ -1,8 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { EnvError, loadDbEnv } from '../src/config/env.js';
+import { EnvError, loadDbEnv, loadEnvFileSafely } from '../src/config/env.js';
 import { createDb } from '../src/repositories/index.js';
 import {
   CredentialsSetupError,
@@ -15,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const backendRoot = path.resolve(__dirname, '..');
 
 function parseArgs(argv) {
-  const opts = { file: null, envFile: path.join(backendRoot, '.env'), update: false, yes: false };
+  const opts = { file: null, envFile: path.join(backendRoot, '.env'), explicitEnvFile: false, update: false, yes: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--file' && argv[i + 1]) {
@@ -23,6 +22,7 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg === '--env-file' && argv[i + 1]) {
       opts.envFile = path.resolve(argv[i + 1]);
+      opts.explicitEnvFile = true;
       i += 1;
     } else if (arg === '--update') {
       opts.update = true;
@@ -54,9 +54,7 @@ async function confirmOverwrite() {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
 
-  if (fs.existsSync(opts.envFile) && typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(opts.envFile);
-  }
+  loadEnvFileSafely(opts.envFile, { explicit: opts.explicitEnvFile });
 
   const defaultCandidates = [
     path.join(backendRoot, 'config', 'admin-credentials.json'),

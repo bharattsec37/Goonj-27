@@ -1,5 +1,5 @@
 -- =============================================================
--- Goonj Pass — Migration 004: Explicit Table & Sequence Grants for service_role
+-- Goonj Pass - Migration 004: Explicit Table & Sequence Grants for service_role
 -- Run in Supabase SQL Editor AFTER 001_init.sql, 002_security_and_storage.sql,
 -- and 003_hardening_and_features.sql.
 --

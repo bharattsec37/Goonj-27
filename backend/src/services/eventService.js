@@ -1,3 +1,4 @@
+import { formatDisplayDate } from '../lib/dateFormat.js';
 import { conflict, forbidden, fromRpcFailure, notFound } from '../lib/errors.js';
 
 export function createEventService({ repositories, publicCache }) {
@@ -44,12 +45,13 @@ export function createEventService({ repositories, publicCache }) {
         schema: {
           schema_ok: Boolean(schema?.schema_ok ?? true),
           missing: schema?.missing ?? [],
+          migrations: schema?.migrations ?? [],
         },
         checklist: {
           event_details: {
             ok: eventConfigured,
             detail: eventConfigured
-              ? `${event.name} · ${event.event_date} · ${event.venue}`
+              ? `${event.name} · ${formatDisplayDate(event.event_date)} · ${event.venue}`
               : 'Set real event name, date, and venue',
           },
           branches_added: {

@@ -1,5 +1,5 @@
 import { toCsv } from '../lib/csv.js';
-import { forbidden, fromRpcFailure, notFound } from '../lib/errors.js';
+import { forbidden, fromRpcFailure, invalid, notFound } from '../lib/errors.js';
 
 export function createBranchRollService({ repositories }) {
   const { events, branches, rollMaster, registrations, audit } = repositories;
@@ -82,7 +82,14 @@ export function createBranchRollService({ repositories }) {
     },
 
     async importBatch(admin, branchId, body) {
-      const { event_id: eventId, mode, import_id: importId, force_move: forceMove, rows } = body;
+      const {
+        event_id: eventId,
+        mode,
+        import_id: importId,
+        expected_rows: expectedRows,
+        force_move: forceMove,
+        rows,
+      } = body;
       const isReplace = mode === 'replace' || Boolean(importId);
       if ((isReplace || forceMove) && !admin.is_super) {
         throw forbidden(
@@ -90,9 +97,17 @@ export function createBranchRollService({ repositories }) {
         );
       }
 
+      if (isReplace) {
+        if (!importId || !expectedRows || expectedRows < 1) {
+          throw invalid(
+            'Replace mode requires a tracked session (import_id and expected_rows > 0). Legacy single-call replace mode has been removed.',
+          );
+        }
+      }
+
       const [event] = await Promise.all([resolveEvent(eventId), resolveBranch(branchId)]);
 
-      const rpcMode = importId ? `replace_batch:${importId}` : mode;
+      const rpcMode = isReplace ? `replace_batch:${importId}:${expectedRows}` : 'merge';
       const result = await rollMaster.importBranchRolls({
         eventId: event.id,
         branchId: Number(branchId),

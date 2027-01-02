@@ -309,6 +309,43 @@ test('F1 + F2 + Bugs 2/3/4 E2E: 65-row .xlsx upload (21E045 accepted, 1.23E+11 r
 
   // 1200 replaced + 1 kept_registered (21E045) = 1201 in master! (Proves batch 1 was NOT duplicated!)
   await expect(page.getByLabel('Computer Science data card')).toContainText('1201');
+
+  // 5. Task 4 UI proof: Replace file with an invalid row (1.23E+11) + cross-branch conflict (ME21E77 in Mechanical, Move conflicts unchecked) REFUSES finalize with clear message and deletes 0 rows
+  await page.unroute('**/api/admin/branches/1/import');
+  await page
+    .getByLabel('Computer Science data card')
+    .getByRole('button', { name: /Upload/i })
+    .click();
+  await page.locator('#branch-import-mode').selectOption('replace');
+
+  const csvReplaceRefused = [
+    'roll_no,name,year,section',
+    'CSR9999,Safe Merged Candidate,BE,A',
+    '1.23E+11,Scientific Notation Invalid,FE,A',
+    'ME21E77,Belongs To Mechanical Conflict,SE,A',
+  ].join('\r\n');
+
+  await page.locator('#branch-file-input').setInputFiles({
+    name: 'cs-replace-refused.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csvReplaceRefused, 'utf8'),
+  });
+
+  await dialog.getByRole('button', { name: /Preview rows/i }).click();
+  await expect(dialog.getByText(/Replace safety guard:/i)).toBeVisible();
+  await dialog.getByRole('button', { name: /Confirm & Import 2 rows/i }).click();
+
+  await expect(
+    dialog.getByText(
+      /Replace finalization refused — NO existing rows in Computer Science were deleted/i,
+    ),
+  ).toBeVisible();
+  await expect(dialog.getByTestId('error-meta')).toContainText('Code: VALIDATION_ERROR');
+  await expect(dialog.getByText(/0 existing rows deleted in Computer Science/i)).toBeVisible();
+  await dialog.getByRole('button', { name: /^Close$/i }).click();
+
+  // Zero old rows deleted: 1201 existing + 1 valid non-conflicting row (CSR9999) = 1202!
+  await expect(page.getByLabel('Computer Science data card')).toContainText('1202');
 });
 
 test('Bug 1 (F4) E2E: Regular admin gets 403 on frames; Super Admin uploads 1080x1918 (±1% 9:16), toggles safe zone, downloads 1080x1920 template PNG; Student Photo Booth fits screen without scrolling and exports exact 1080x1920 JPEG', async ({
@@ -543,4 +580,43 @@ test('F5 + F6 E2E: Gallery Coming Soon vs configured Drive links; Homepage edit 
   await expect(page.getByText('Entry gates open at 4:00 PM sharp')).toBeVisible();
   await expect(page.getByText('Opening Symphony')).toBeVisible();
   await context.setOffline(false);
+});
+
+test('Task B.2 + C.f E2E: Dashboard displays schema-behind banner when migrations are missing, and formats YYYY-MM-DD dates as "8 January 2027" across Dashboard, Audience, and Landing', async ({
+  page,
+}) => {
+  repos.__setSchemaBehindIds(['009']);
+  try {
+    await page.goto(`http://localhost:${PORT}/admin`);
+    await page.getByLabel('Admin ID').fill('SUPER01');
+    await page.getByLabel('Password').fill(SUPER_PW);
+    await page.getByRole('button', { name: /^Log in$/i }).click();
+
+    const schemaBanner = page.getByTestId('schema-behind-banner');
+    await expect(schemaBanner).toBeVisible();
+    await expect(schemaBanner).toContainText('Database is behind: run migration 009');
+    await expect(schemaBanner).toContainText('009_schema_status_and_import_sessions.sql');
+  } finally {
+    repos.__setSchemaBehindIds([]);
+  }
+
+  // Edit event date to 2027-01-08 -> verify "8 January 2027" appears on Dashboard, Audience, and Landing
+  await page.reload();
+  await expect(page.getByTestId('schema-behind-banner')).toHaveCount(0);
+  await page.getByRole('button', { name: /Edit details/i }).click();
+  await page.getByLabel('Event name').fill('Goonj 2027 Finale');
+  await page.getByLabel(/Event date/i).fill('2027-01-08');
+  await page.getByLabel('Venue').fill('College Main Grounds');
+  await page.getByRole('button', { name: /Save changes/i }).click();
+
+  await expect(page.getByText(/8 January 2027/).first()).toBeVisible();
+
+  // Clear local pass & check Audience registration page and public Landing page
+  await page.goto(`http://localhost:${PORT}/home`);
+  await page.evaluate(() => localStorage.removeItem('goonj_pass'));
+  await page.goto(`http://localhost:${PORT}/home`);
+  await expect(page.getByText(/8 January 2027/)).toBeVisible();
+
+  await page.goto(`http://localhost:${PORT}/landing`);
+  await expect(page.getByText(/8 January 2027/)).toBeVisible();
 });

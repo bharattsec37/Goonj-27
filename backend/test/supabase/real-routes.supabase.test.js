@@ -160,6 +160,7 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
     try {
       if (db && restoredEventIds.length > 0) {
         for (const eid of restoredEventIds) {
+          await db.from('import_sessions').delete().eq('event_id', eid);
           await db.from('site_content_revisions').delete().eq('event_id', eid);
           await db.from('site_content').delete().eq('event_id', eid);
           await db.from('recover_attempts').delete().eq('event_id', eid);
@@ -169,6 +170,7 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
         }
       }
       if (db && synthEvent) {
+        await db.from('import_sessions').delete().eq('event_id', synthEvent.id);
         await db.from('site_content_revisions').delete().eq('event_id', synthEvent.id);
         await db.from('site_content').delete().eq('event_id', synthEvent.id);
         await db.from('recover_attempts').delete().eq('event_id', synthEvent.id);
@@ -343,7 +345,12 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
     expect(previewConf.data.conflict_rolls).toBe(2);
     expect(previewConf.data.conflict_registrations).toBe(1);
 
-    // 4. 1,200-row 3-batch session replace on synthBranch1 (omitting SYN65001 & 21E045 -> both MUST be kept!)
+    // 4. 1,200-row 3-batch session replace on synthBranch1 (unknown id refused, failed 3rd batch refused, double finalize no-op, omitting SYN65001 & 21E045 -> both MUST be kept!)
+    const unknownFin = await call('POST', `/api/admin/branches/${synthBranch1.id}/import/finalize`, {
+      body: { import_id: `imp_unknown_${Date.now()}` },
+    });
+    expect(unknownFin.status).toBe(422);
+
     const importId = `imp_real_${Date.now()}`;
     const rows1200 = Array.from({ length: 1200 }, (_, idx) => ({
       roll_no: `SYNB${String(idx + 1).padStart(4, '0')}`,
@@ -352,16 +359,37 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
       section: 'B',
     }));
 
-    for (const start of [0, 500, 1000]) {
+    for (const start of [0, 500]) {
       const batchRes = await call('POST', `/api/admin/branches/${synthBranch1.id}/import`, {
         body: {
           mode: 'replace',
           import_id: importId,
+          expected_rows: 1200,
           rows: rows1200.slice(start, start + 500),
         },
       });
       expect(batchRes.status).toBe(200);
     }
+
+    // Premature finalize before 3rd batch -> refused!
+    const prematureFin = await call(
+      'POST',
+      `/api/admin/branches/${synthBranch1.id}/import/finalize`,
+      { body: { import_id: importId } },
+    );
+    expect(prematureFin.status).toBe(422);
+    expect(prematureFin.data.reason).toBe('IMPORT_SESSION_INCOMPLETE');
+
+    // Upload 3rd batch -> finalize succeeds
+    const batch3Res = await call('POST', `/api/admin/branches/${synthBranch1.id}/import`, {
+      body: {
+        mode: 'replace',
+        import_id: importId,
+        expected_rows: 1200,
+        rows: rows1200.slice(1000, 1200),
+      },
+    });
+    expect(batch3Res.status).toBe(200);
 
     const finRes = await call('POST', `/api/admin/branches/${synthBranch1.id}/import/finalize`, {
       body: { import_id: importId },
@@ -369,6 +397,14 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
     expect(finRes.status).toBe(200);
     expect(finRes.data.removed).toBe(63); // 65 - 2 registered
     expect(finRes.data.kept_registered).toBe(2); // SYN65001 & 21E045 kept!
+
+    // Double finalize -> idempotent no-op
+    const finAgain = await call('POST', `/api/admin/branches/${synthBranch1.id}/import/finalize`, {
+      body: { import_id: importId },
+    });
+    expect(finAgain.status).toBe(200);
+    expect(finAgain.data.already_finalized).toBe(true);
+    expect(finAgain.data.removed).toBe(0);
 
     // 5. recover_pass for 21E045 STILL succeeds after replace!
     const recRes = await call('POST', '/api/recover', {
@@ -434,7 +470,7 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
     expect(repeatAttend.status).toBe(409);
     expect(repeatAttend.data.code).toBe('ALREADY_ENTERED');
 
-    const tokenPrefix = `${reg21E.data.pass_token.slice(0, 8)}…`;
+    const tokenPrefix = `${reg21E.data.pass_token.slice(0, 8)}...`;
     const { count: attendAuditCount } = await db
       .from('audit_log')
       .select('id', { head: true, count: 'exact' })
@@ -597,8 +633,150 @@ describeReal('Real Routes -> Services -> Repositories Integration (Dev Supabase,
       ]);
       expect(rmCnt).toBe(1202);
       expect(regCnt).toBe(2);
+
+      // Switch active event back to synthEvent so subsequent tests target synthEvent cleanly
+      await db.from('events').update({ is_active: false }).eq('id', restoredId);
+      await db.from('events').update({ is_active: true }).eq('id', synthEvent.id);
     } finally {
       if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
     }
+  }, 45_000);
+
+  it('Task 4 Real-DB Replace verification: (a) refuses finalize & deletes 0 rows when file has invalid rows or cross-branch conflicts without force_move, and (b) succeeds on a valid 1,200-row file in 3 batches', async () => {
+    // Prepare isolated branch B roll so cross-branch conflict can be tested cleanly
+    const seedB = await call('POST', `/api/admin/branches/${synthBranch2.id}/import`, {
+      body: {
+        mode: 'merge',
+        rows: [{ roll_no: 'BR2CONF01', name: 'Branch B Existing Student', year: 'TE', section: 'A' }],
+      },
+    });
+    expect(seedB.status).toBe(200);
+
+    const { count: beforeCountA } = await db
+      .from('roll_master')
+      .select('*', { head: true, count: 'exact' })
+      .eq('event_id', synthEvent.id)
+      .eq('branch_id', synthBranch1.id);
+    expect(beforeCountA).toBe(1202);
+
+    // (a1) File with 4 valid rows + 1 invalid row (1.23E+11) -> expected_rows = 5, rows_tagged = 4 -> finalize REFUSES, 0 deleted!
+    const badFileSession = `imp_inv_${Date.now()}`;
+    const impInvalid = await call('POST', `/api/admin/branches/${synthBranch1.id}/import`, {
+      body: {
+        mode: 'replace',
+        import_id: badFileSession,
+        expected_rows: 5,
+        force_move: false,
+        rows: [
+          { roll_no: 'RPINV01', name: 'Valid Row 1', year: 'SE', section: 'A' },
+          { roll_no: 'RPINV02', name: 'Valid Row 2', year: 'SE', section: 'A' },
+          { roll_no: 'RPINV03', name: 'Valid Row 3', year: 'SE', section: 'A' },
+          { roll_no: 'RPINV04', name: 'Valid Row 4', year: 'SE', section: 'A' },
+          { roll_no: '1.23E+11', name: 'Invalid Scientific Row', year: 'SE', section: 'A' },
+        ],
+      },
+    });
+    expect(impInvalid.status).toBe(200);
+    expect(impInvalid.data.rows_tagged).toBe(4);
+    expect(impInvalid.data.invalid).toHaveLength(1);
+
+    const finInvalid = await call('POST', `/api/admin/branches/${synthBranch1.id}/import/finalize`, {
+      body: { import_id: badFileSession },
+    });
+    expect(finInvalid.status).toBe(422);
+    expect(finInvalid.data.code).toBe('VALIDATION_ERROR');
+    expect(finInvalid.data.reason).toBe('IMPORT_SESSION_INCOMPLETE');
+    expect(finInvalid.data.expected_rows).toBe(5);
+    expect(finInvalid.data.rows_tagged).toBe(4);
+
+    const { count: afterInvalidCountA } = await db
+      .from('roll_master')
+      .select('*', { head: true, count: 'exact' })
+      .eq('event_id', synthEvent.id)
+      .eq('branch_id', synthBranch1.id);
+    // 1202 original + 4 newly merged valid rows = 1206 (ZERO old rows deleted!)
+    expect(afterInvalidCountA).toBe(1206);
+
+    // (a2) File with 4 valid rows + 1 cross-branch conflict (BR2CONF01 in synthBranch2) WITHOUT force_move -> expected_rows = 5, rows_tagged = 4 -> finalize REFUSES, 0 deleted!
+    const conflictSession = `imp_cnf_${Date.now()}`;
+    const impConflict = await call('POST', `/api/admin/branches/${synthBranch1.id}/import`, {
+      body: {
+        mode: 'replace',
+        import_id: conflictSession,
+        expected_rows: 5,
+        force_move: false,
+        rows: [
+          { roll_no: 'RPCNF01', name: 'Valid Row A', year: 'TE', section: 'B' },
+          { roll_no: 'RPCNF02', name: 'Valid Row B', year: 'TE', section: 'B' },
+          { roll_no: 'RPCNF03', name: 'Valid Row C', year: 'TE', section: 'B' },
+          { roll_no: 'RPCNF04', name: 'Valid Row D', year: 'TE', section: 'B' },
+          { roll_no: 'BR2CONF01', name: 'Belongs To Branch B', year: 'TE', section: 'A' },
+        ],
+      },
+    });
+    expect(impConflict.status).toBe(200);
+    expect(impConflict.data.rows_tagged).toBe(4);
+    expect(impConflict.data.conflicts).toHaveLength(1);
+    expect(impConflict.data.conflicts[0].roll_no).toBe('BR2CONF01');
+
+    const finConflict = await call(
+      'POST',
+      `/api/admin/branches/${synthBranch1.id}/import/finalize`,
+      { body: { import_id: conflictSession } },
+    );
+    expect(finConflict.status).toBe(422);
+    expect(finConflict.data.code).toBe('VALIDATION_ERROR');
+    expect(finConflict.data.reason).toBe('IMPORT_SESSION_INCOMPLETE');
+    expect(finConflict.data.expected_rows).toBe(5);
+    expect(finConflict.data.rows_tagged).toBe(4);
+
+    const { count: afterConflictCountA } = await db
+      .from('roll_master')
+      .select('*', { head: true, count: 'exact' })
+      .eq('event_id', synthEvent.id)
+      .eq('branch_id', synthBranch1.id);
+    // 1206 + 4 newly merged valid rows = 1210 (ZERO old rows deleted!)
+    expect(afterConflictCountA).toBe(1210);
+
+    // (b) Clean 1,200-row valid file in 3 batches (500 + 500 + 200) -> finalize SUCCEEDS!
+    const validSession = `imp_ok3_${Date.now()}`;
+    const clean1200 = Array.from({ length: 1200 }, (_, i) => ({
+      roll_no: `RPOK${String(i + 1).padStart(4, '0')}`,
+      name: `Clean Replace Student ${i + 1}`,
+      year: 'BE',
+      section: 'A',
+    }));
+
+    for (const [offset, size] of [
+      [0, 500],
+      [500, 500],
+      [1000, 200],
+    ]) {
+      const bRes = await call('POST', `/api/admin/branches/${synthBranch1.id}/import`, {
+        body: {
+          mode: 'replace',
+          import_id: validSession,
+          expected_rows: 1200,
+          force_move: false,
+          rows: clean1200.slice(offset, offset + size),
+        },
+      });
+      expect(bRes.status).toBe(200);
+    }
+
+    const finValid = await call('POST', `/api/admin/branches/${synthBranch1.id}/import/finalize`, {
+      body: { import_id: validSession },
+    });
+    expect(finValid.status).toBe(200);
+    expect(finValid.data.already_finalized).toBe(false);
+    expect(finValid.data.removed).toBe(1210);
+    expect(finValid.data.kept_registered).toBe(0); // the 2 synthetic registrations were removed before backup restore step
+
+    const { count: finalCountA } = await db
+      .from('roll_master')
+      .select('*', { head: true, count: 'exact' })
+      .eq('event_id', synthEvent.id)
+      .eq('branch_id', synthBranch1.id);
+    expect(finalCountA).toBe(1200);
   }, 45_000);
 });

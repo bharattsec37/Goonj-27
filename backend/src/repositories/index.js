@@ -54,13 +54,14 @@ export function createRepositories(db, env) {
   const rollMasterRepo = createRollMasterRepository(db);
 
   async function fallbackSchemaProbe() {
-    const [r001, r003, r005, r006, r007, r008] = await Promise.all([
+    const [r001, r003, r005, r006, r007, r008, r009] = await Promise.all([
       db.from('events').select('id').limit(1),
       db.from('login_attempts').select('ip').limit(1),
       db.from('roll_master').select('branch_id').limit(1),
       db.from('photo_frames').select('id').limit(1),
       db.from('events').select('upload_drive_url').limit(1),
       db.from('site_content').select('event_id').limit(1),
+      db.from('import_sessions').select('import_id').limit(1),
     ]);
 
     const statusById = {
@@ -75,10 +76,18 @@ export function createRepositories(db, env) {
       '009': false,
     };
 
-    const migrations = EXPECTED_MIGRATIONS.map((m) => ({
-      ...m,
-      ok: Boolean(statusById[m.id]),
-    }));
+    const migrations = EXPECTED_MIGRATIONS.map((m) => {
+      const ok = Boolean(statusById[m.id]);
+      return {
+        ...m,
+        ok,
+        missing: ok
+          ? []
+          : m.id === '009' && !r009.error
+            ? ['fn:public.schema_status()']
+            : [`migration:${m.file}`],
+      };
+    });
     const missing = migrations.filter((m) => !m.ok).map((m) => m.id);
     return {
       ok: true,
@@ -116,6 +125,10 @@ export function createRepositories(db, env) {
     siteContent: createSiteContentRepository(db),
 
     getSchemaStatus,
+
+    async getProdReadinessAudit() {
+      return unwrap(await db.rpc('prod_readiness_audit'));
+    },
 
     async getAdminDashboard() {
       const { data, error } = await db.rpc('get_admin_dashboard');

@@ -193,7 +193,7 @@ export default function BranchUploadModal({
     setFailedSession(null);
     setStep('uploading');
 
-    const { importId, batches, startIndex, agg, forceMoveVal } = session;
+    const { importId, expectedRows, batches, startIndex, agg, forceMoveVal } = session;
     setProgress({ current: startIndex, total: batches.length, finalizing: false });
 
     for (let i = startIndex; i < batches.length; i += 1) {
@@ -201,7 +201,7 @@ export default function BranchUploadModal({
         mode,
         force_move: Boolean(forceMoveVal),
         rows: batches[i],
-        ...(importId ? { import_id: importId } : {}),
+        ...(importId ? { import_id: importId, expected_rows: expectedRows } : {}),
         ...(eventId ? { event_id: eventId } : {}),
       };
       const res = await importBranchStudentsBatch(activeBranch.id, payload);
@@ -210,6 +210,7 @@ export default function BranchUploadModal({
         setError(res);
         setFailedSession({
           importId,
+          expectedRows,
           batches,
           startIndex: i,
           agg,
@@ -238,9 +239,35 @@ export default function BranchUploadModal({
       setProgress({ current: batches.length, total: batches.length, finalizing: true });
       const finRes = await finalizeBranchReplace(activeBranch.id, importId, eventId);
       if (!finRes.ok) {
+        if (finRes.reason === 'IMPORT_SESSION_INCOMPLETE') {
+          const totalInvalid = (analysis?.invalidRows.length ?? 0) + agg.serverInvalid.length;
+          const totalConflicts = agg.conflicts.length;
+          const taggedCount = finRes.rows_tagged ?? agg.added + agg.updated + agg.unchanged;
+          const expCount = finRes.expected_rows ?? expectedRows;
+          const reasons = [];
+          if (totalInvalid > 0) reasons.push(`${totalInvalid} invalid row(s)`);
+          if (totalConflicts > 0) {
+            reasons.push(
+              `${totalConflicts} cross-branch conflict(s) ("Move conflicting rolls" was unchecked)`,
+            );
+          }
+          const reasonText = reasons.length > 0 ? ` due to ${reasons.join(' and ')}` : '';
+          setError({
+            ...finRes,
+            message:
+              `Replace finalization refused — NO existing rows in ${activeBranch.name} were deleted ` +
+              `(${taggedCount} of ${expCount} expected rows tagged${reasonText}). ` +
+              `Fix invalid rows or enable "Move conflicting rolls" (or use Merge mode) and upload again.`,
+          });
+          setSummary({ ...agg });
+          setStep('refused');
+          onCompleted?.({ branch: activeBranch, summary: agg });
+          return;
+        }
         setError(finRes);
         setFailedSession({
           importId,
+          expectedRows,
           batches,
           startIndex: batches.length,
           agg,
@@ -261,6 +288,11 @@ export default function BranchUploadModal({
 
   function handleStartFreshImport() {
     if (!analysis || analysis.validRows.length === 0 || !activeBranch) return;
+    const effectiveForceMove = isSuper ? forceMove : false;
+    let expectedRows;
+    if (mode === 'replace') {
+      expectedRows = analysis.validRows.length + analysis.invalidRows.length;
+    }
     const batches = chunkRows(analysis.validRows, IMPORT_BATCH_SIZE);
     const importId = mode === 'replace' ? createImportSessionId() : undefined;
     const agg = {
@@ -275,10 +307,11 @@ export default function BranchUploadModal({
     };
     executeSession({
       importId,
+      expectedRows,
       batches,
       startIndex: 0,
       agg,
-      forceMoveVal: isSuper ? forceMove : false,
+      forceMoveVal: effectiveForceMove,
     });
   }
 
@@ -497,10 +530,27 @@ export default function BranchUploadModal({
             {mode === 'replace' && activeBranch && (
               <div className="banner banner-waiting" style={{ fontSize: '0.84rem' }}>
                 Confirming will replace master roll data for <strong>{activeBranch.name}</strong>{' '}
-                after all batches succeed. Registered students’ master rows and QR passes are never
-                deleted.
+                only if every row in this file is valid and tagged. Registered students’ master rows
+                and QR passes are never deleted.
               </div>
             )}
+
+            {mode === 'replace' &&
+              (analysis.invalidRows.length > 0 || (conflictCount > 0 && !forceMove)) && (
+                <div className="banner banner-error" style={{ fontSize: '0.83rem' }}>
+                  <strong>Replace safety guard:</strong> Because this file contains{' '}
+                  {analysis.invalidRows.length > 0
+                    ? `${analysis.invalidRows.length} invalid row(s)`
+                    : ''}
+                  {analysis.invalidRows.length > 0 && conflictCount > 0 && !forceMove ? ' and ' : ''}
+                  {conflictCount > 0 && !forceMove
+                    ? `${conflictCount} unmoved cross-branch conflict(s)`
+                    : ''}
+                  , Replace finalization will refuse to delete any existing rows in{' '}
+                  <strong>{branchLabel}</strong>. Fix the file or enable &ldquo;Move conflicting
+                  rolls&rdquo; (or switch to Merge mode).
+                </div>
+              )}
 
             {conflictCount > 0 && (
               <div className="banner banner-waiting" style={{ fontSize: '0.83rem' }}>
@@ -609,9 +659,11 @@ export default function BranchUploadModal({
             <p style={{ fontWeight: 600 }}>
               {progress.finalizing
                 ? `Finalizing replace session for ${branchLabel}…`
-                : failedSession
-                  ? `Paused at batch ${failedSession.startIndex + 1} of ${progress.total} (${progress.current} of ${progress.total} completed)`
-                  : `Importing batch ${Math.min(progress.current + 1, progress.total)} of ${progress.total}…`}
+                : failedSession?.finalizeOnly
+                  ? `Paused before finalizing replace session (${progress.total} of ${progress.total} batches uploaded — 0 rows deleted)`
+                  : failedSession
+                    ? `Paused at batch ${failedSession.startIndex + 1} of ${progress.total} (${progress.current} of ${progress.total} completed)`
+                    : `Importing batch ${Math.min(progress.current + 1, progress.total)} of ${progress.total}…`}
             </p>
             <div
               className="upload-progress"
@@ -652,6 +704,36 @@ export default function BranchUploadModal({
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {step === 'refused' && summary && (
+          <div className="stack-sm" style={{ marginTop: 12 }}>
+            <div className="banner banner-waiting" role="status" style={{ fontSize: '0.84rem' }}>
+              <strong>0 existing rows deleted in {branchLabel}.</strong> Valid non-conflicting rows
+              from your file were merged safely ({summary.added} added · {summary.updated} updated ·{' '}
+              {summary.unchanged} unchanged · {summary.conflicts.length} conflict(s) ·{' '}
+              {(analysis?.invalidRows.length ?? 0) + summary.serverInvalid.length} invalid).
+            </div>
+
+            <div className="confirm-actions">
+              <button type="button" className="btn btn-secondary" onClick={handleDownloadReport}>
+                ⬇ Download result report (.csv)
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setError(null);
+                  setStep('preview');
+                }}
+              >
+                Back to preview
+              </button>
+              <button type="button" className="btn btn-primary" onClick={onClose}>
+                Close
+              </button>
+            </div>
           </div>
         )}
 

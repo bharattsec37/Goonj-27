@@ -1,13 +1,35 @@
-import { AppError, fromRpcFailure, unauthorized } from '../lib/errors.js';
+import { AppError, fromRpcFailure } from '../lib/errors.js';
 
 export function createPublicService({ repositories, env, publicCache }) {
   const { events, branches, registrations, gallery } = repositories;
 
   async function loadConfigUncached() {
-    const [event, activeBranches] = await Promise.all([
+    const [schemaSettled, eventSettled, branchesSettled] = await Promise.allSettled([
+      repositories.getSchemaStatus(),
       events.getActive(),
       branches.listActive(),
     ]);
+
+    if (schemaSettled.status === 'fulfilled') {
+      const schema = schemaSettled.value;
+      if (!schema?.schema_ok) {
+        const missing = Array.isArray(schema?.missing) ? schema.missing : [];
+        throw new AppError(
+          503,
+          'DATABASE_SCHEMA_OUTDATED',
+          `Database is behind: missing migration(s) ${missing.join(', ') || 'unknown'}.`,
+          { missing },
+        );
+      }
+    } else {
+      throw schemaSettled.reason;
+    }
+
+    if (eventSettled.status === 'rejected') throw eventSettled.reason;
+    if (branchesSettled.status === 'rejected') throw branchesSettled.reason;
+
+    const event = eventSettled.value;
+    const activeBranches = branchesSettled.value;
     if (!event) {
       throw new AppError(503, 'NO_ACTIVE_EVENT', 'No active event found.');
     }
@@ -42,7 +64,7 @@ export function createPublicService({ repositories, env, publicCache }) {
       if (authHeader !== undefined) {
         const expected = `Bearer ${env.CRON_SECRET}`;
         if (authHeader !== expected) {
-          throw unauthorized('Invalid cron authorization header.');
+          throw new AppError(401, 'INVALID_CRON_SECRET', 'Invalid cron authorization header.');
         }
       }
       try {
@@ -50,6 +72,7 @@ export function createPublicService({ repositories, env, publicCache }) {
         return {
           ok: true,
           schema_ok: Boolean(schema.schema_ok),
+          missing: Array.isArray(schema.missing) ? schema.missing : [],
           ts: new Date().toISOString(),
         };
       } catch {

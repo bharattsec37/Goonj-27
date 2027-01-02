@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DEFAULT_SITE_CONTENT } from '../content/landing.js';
 import { getPublicSite } from '../lib/api.js';
+import { formatDisplayDate } from '../lib/dateFormat.js';
 import { isStandalone } from '../App.jsx';
 
 /** Detect in-app browsers (Instagram, WhatsApp, Facebook, Snapchat). */
@@ -88,7 +89,7 @@ export default function Landing({ draftContent = null, previewMode = false }) {
   const titleText = hero.title || configuredName || 'Goonj';
   const venueName =
     eventMeta.venue || (liveEvent?.venue && liveEvent.venue !== 'TBD' ? liveEvent.venue : '');
-  const dateText = eventMeta.date || liveEvent?.event_date || '';
+  const dateText = formatDisplayDate(eventMeta.date || liveEvent?.event_date || '');
   const ctaLabel = hero.buttonLabel || 'Grab your pass';
 
   return (

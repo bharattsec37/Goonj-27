@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import ErrorBanner from '../components/ErrorBanner.jsx';
 import { getConfig, getPublicSite, register } from '../lib/api.js';
+import { formatDisplayDate } from '../lib/dateFormat.js';
 import { loadPass, savePass } from '../lib/pass.js';
 
 const ERROR_MESSAGES = {
@@ -139,9 +140,18 @@ export default function Audience() {
           ))}
         </div>
       )}
-      {config.event.venue && config.event.venue !== 'TBD' && (
+      {((config.event.venue && config.event.venue !== 'TBD') || config.event.event_date) && (
         <div className="venue-mini">
-          <strong>📍 {config.event.venue}</strong>
+          <strong>
+            {[
+              config.event.venue && config.event.venue !== 'TBD'
+                ? `📍 ${config.event.venue}`
+                : '',
+              config.event.event_date ? `📅 ${formatDisplayDate(config.event.event_date)}` : '',
+            ]
+              .filter(Boolean)
+              .join('  ·  ')}
+          </strong>
         </div>
       )}
 

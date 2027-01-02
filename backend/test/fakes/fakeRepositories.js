@@ -19,12 +19,14 @@ export function createFakeRepositoriesForContractTestsOnly({
   superAdminPassword = 'SuperAdmin#2026Password',
   passLimit = 500,
   registrationOpen = true,
+  schemaBehindIds = [],
 } = {}) {
   let eventSeq = 1;
   let branchSeq = 3;
   let gallerySeq = 0;
   let frameSeq = 0;
   let auditSeq = 0;
+  let behindSet = new Set(schemaBehindIds);
 
   const events = [
     {
@@ -91,6 +93,7 @@ export function createFakeRepositoriesForContractTestsOnly({
   const frameBlobs = new Map();
   const siteContentByEvent = new Map();
   const siteRevisionsByEvent = new Map();
+  const importSessions = new Map();
   const auditLogs = [];
 
   const appendAudit = async (admin, action, detail = {}) => {
@@ -108,21 +111,99 @@ export function createFakeRepositoriesForContractTestsOnly({
   return {
     async ping() {},
 
+    __setSchemaBehindIds(ids = []) {
+      behindSet = new Set(ids);
+    },
+
     async getSchemaStatus() {
+      const files = [
+        ['001', '001_init.sql'],
+        ['002', '002_security_and_storage.sql'],
+        ['003', '003_hardening_and_features.sql'],
+        ['004', '004_table_grants.sql'],
+        ['005', '005_branch_student_data.sql'],
+        ['006', '006_photo_frames.sql'],
+        ['007', '007_event_photo_drive.sql'],
+        ['008', '008_site_content.sql'],
+        ['009', '009_schema_status_and_import_sessions.sql'],
+      ];
+      const migrations = files.map(([id, file]) => {
+        const ok = !behindSet.has(id);
+        return { id, file, ok, missing: ok ? [] : [`migration:${file}`] };
+      });
+      const missing = migrations.filter((m) => !m.ok).map((m) => m.id);
       return {
         ok: true,
-        schema_ok: true,
-        missing: [],
-        migrations: [
-          { id: '001', file: '001_init.sql', ok: true },
-          { id: '002', file: '002_security_and_storage.sql', ok: true },
-          { id: '003', file: '003_hardening_and_features.sql', ok: true },
-          { id: '004', file: '004_table_grants.sql', ok: true },
-          { id: '005', file: '005_branch_student_data.sql', ok: true },
-          { id: '006', file: '006_photo_frames.sql', ok: true },
-          { id: '007', file: '007_event_photo_drive.sql', ok: true },
-          { id: '008', file: '008_site_content.sql', ok: true },
-          { id: '009', file: '009_schema_status_and_import_sessions.sql', ok: true },
+        schema_ok: missing.length === 0,
+        missing,
+        migrations,
+      };
+    },
+
+    async getProdReadinessAudit() {
+      const schema = await this.getSchemaStatus();
+      const tableNames = [
+        'admin_logins',
+        'admins',
+        'audit_log',
+        'branches',
+        'events',
+        'gallery_items',
+        'import_sessions',
+        'login_attempts',
+        'photo_frames',
+        'recover_attempts',
+        'registrations',
+        'roll_master',
+        'settings',
+        'site_content',
+        'site_content_revisions',
+      ];
+      const fnNames = [
+        'approve_waiting(uuid,text,text)',
+        'clear_branch_rolls(bigint,bigint,text,text)',
+        'finalize_branch_import(bigint,bigint,text,text,text)',
+        'get_admin_dashboard()',
+        'get_branch_stats(bigint)',
+        'import_branch_rolls(bigint,bigint,text,jsonb,boolean,text,text)',
+        'login_clear(text,text)',
+        'login_is_locked(text,text)',
+        'login_record_failure(text,text)',
+        'lookup_pass(text)',
+        'mark_attended(text,text,text)',
+        'normalize_roll(text)',
+        'preview_branch_conflicts(bigint,bigint,text[])',
+        'prod_readiness_audit()',
+        'publish_site_content(bigint,jsonb,text,text,text)',
+        'recover_pass(text,text,bigint)',
+        'register_student(bigint,text,text,text)',
+        'reset_pass(text,bigint,text,text)',
+        'schema_status()',
+        'set_pass_limit(bigint,integer,text,text)',
+        'start_new_event(text,date,text,integer,text,text)',
+      ];
+      return {
+        ok: true,
+        schema,
+        rls_tables: tableNames.map((t) => ({ table_name: t, rls_enabled: true, policy_count: 0 })),
+        storage_write_policies: [],
+        function_grants: fnNames.map((signature) => ({
+          signature,
+          security_definer: true,
+          has_search_path: true,
+          anon_can_execute: false,
+          authenticated_can_execute: false,
+          service_role_can_execute: true,
+        })),
+        table_grants: tableNames.map((t) => ({
+          table_name: t,
+          service_role_has_crud: true,
+          anon_has_any: false,
+          authenticated_has_any: false,
+        })),
+        buckets: [
+          { id: 'frames', public: true, file_size_limit: 524288, allowed_mime_types: ['image/webp', 'image/png'] },
+          { id: 'gallery', public: true, file_size_limit: 262144, allowed_mime_types: ['image/webp', 'image/jpeg', 'image/png'] },
         ],
       };
     },
@@ -167,7 +248,7 @@ export function createFakeRepositoriesForContractTestsOnly({
           homepagePublished: siteContentByEvent.has(ev.id),
           activeFrames: photoFrames.filter((f) => f.active).length,
         },
-        schema: { schema_ok: true, missing: [] },
+        schema: await this.getSchemaStatus(),
       };
     },
 
@@ -589,6 +670,7 @@ export function createFakeRepositoriesForContractTestsOnly({
           ok: true,
           conflict_rolls: conflicting.length,
           conflict_registrations: conflictRegs,
+          conflicting_roll_nos: conflicting.map((rm) => rm.roll_no).sort(),
           branch_in_master: rollMaster.filter(
             (rm) => rm.event_id === evId && rm.branch_id === brId,
           ).length,
@@ -603,40 +685,70 @@ export function createFakeRepositoriesForContractTestsOnly({
         const targetBranch = branches.find((b) => b.id === brId);
         if (!targetBranch) return { ok: false, code: 'NOT_FOUND', message: 'Branch not found.' };
 
-        const importId = mode.startsWith('replace_batch:') ? mode.slice(14) : null;
-        const isSingleReplace = mode === 'replace';
+        let importId = null;
+        let expectedRows = null;
+        if (mode.startsWith('replace_batch:')) {
+          const rest = mode.slice(14);
+          const sep = rest.indexOf(':');
+          if (sep <= 0) {
+            return {
+              ok: false,
+              code: 'VALIDATION_ERROR',
+              message: 'Replace batch mode must be replace_batch:<import_id>:<expected_rows>.',
+            };
+          }
+          importId = rest.slice(0, sep).trim();
+          expectedRows = Number.parseInt(rest.slice(sep + 1).trim(), 10);
+          if (!importId || !Number.isInteger(expectedRows) || expectedRows <= 0) {
+            return {
+              ok: false,
+              code: 'VALIDATION_ERROR',
+              message: 'Invalid import_id or expected_rows.',
+            };
+          }
+          const existingSession = importSessions.get(importId);
+          if (!existingSession) {
+            importSessions.set(importId, {
+              import_id: importId,
+              event_id: evId,
+              branch_id: brId,
+              expected_rows: expectedRows,
+              batches_received: 0,
+              rows_tagged: 0,
+              status: 'open',
+            });
+          } else if (existingSession.status !== 'open') {
+            return {
+              ok: false,
+              code: 'VALIDATION_ERROR',
+              message: 'Import session is already finalized.',
+            };
+          } else if (
+            existingSession.event_id !== evId ||
+            existingSession.branch_id !== brId ||
+            existingSession.expected_rows !== expectedRows
+          ) {
+            return {
+              ok: false,
+              code: 'VALIDATION_ERROR',
+              message: 'Import session parameters do not match existing open session.',
+            };
+          }
+        } else if (mode !== 'merge') {
+          return {
+            ok: false,
+            code: 'VALIDATION_ERROR',
+            message: 'Legacy single-call replace mode has been removed.',
+          };
+        }
 
         let added = 0;
         let updated = 0;
         let unchanged = 0;
-        let removed = 0;
-        let keptRegistered = 0;
+        const removed = 0;
+        const keptRegistered = 0;
         const conflicts = [];
         const invalid = [];
-
-        if (isSingleReplace) {
-          const incoming = new Set(
-            rows
-              .map((r) => String(r.roll_no ?? '').trim())
-              .filter((raw) => !/^[+-]?\d+(\.\d+)?e\+\d+$/i.test(raw))
-              .map((raw) => normalizeRoll(raw))
-              .filter((r) => /^[A-Z0-9]{3,12}$/.test(r)),
-          );
-          const regRolls = new Set(
-            registrations.filter((reg) => reg.event_id === evId).map((reg) => reg.roll_no),
-          );
-          for (let i = rollMaster.length - 1; i >= 0; i -= 1) {
-            const rm = rollMaster[i];
-            if (rm.event_id === evId && rm.branch_id === brId && !incoming.has(rm.roll_no)) {
-              if (regRolls.has(rm.roll_no)) {
-                keptRegistered += 1;
-              } else {
-                rollMaster.splice(i, 1);
-                removed += 1;
-              }
-            }
-          }
-        }
 
         for (const item of rows) {
           const rawRoll = String(item.roll_no ?? '').trim();
@@ -729,10 +841,25 @@ export function createFakeRepositoriesForContractTestsOnly({
           }
         }
 
+        let taggedTotal = 0;
+        if (importId) {
+          taggedTotal = rollMaster.filter(
+            (r) => r.event_id === evId && r.branch_id === brId && r.import_id === importId,
+          ).length;
+          const sess = importSessions.get(importId);
+          if (sess) {
+            sess.batches_received += 1;
+            sess.rows_tagged = taggedTotal;
+          }
+        }
+
         await appendAudit(admin, 'IMPORT_BRANCH_ROLLS', {
           event_id: evId,
           branch_id: brId,
           mode,
+          import_id: importId,
+          expected_rows: expectedRows,
+          rows_tagged: taggedTotal,
           added,
           updated,
           unchanged,
@@ -750,6 +877,7 @@ export function createFakeRepositoriesForContractTestsOnly({
           removed,
           kept_registered: keptRegistered,
           affected_registrations: keptRegistered,
+          rows_tagged: taggedTotal,
           conflicts,
           invalid,
         };
@@ -757,6 +885,40 @@ export function createFakeRepositoriesForContractTestsOnly({
       async finalizeBranchImport({ eventId, branchId, importId, admin }) {
         const evId = Number(eventId);
         const brId = Number(branchId);
+        const sess = importSessions.get(importId);
+        if (!sess || sess.event_id !== evId || sess.branch_id !== brId) {
+          return {
+            ok: false,
+            code: 'VALIDATION_ERROR',
+            reason: 'IMPORT_SESSION_NOT_FOUND',
+            message: 'Import session not found for this event and branch.',
+          };
+        }
+        if (sess.status === 'finalized') {
+          return {
+            ok: true,
+            already_finalized: true,
+            removed: 0,
+            kept_registered: 0,
+            affected_registrations: 0,
+          };
+        }
+        const actualTagged = rollMaster.filter(
+          (rm) => rm.event_id === evId && rm.branch_id === brId && rm.import_id === importId,
+        ).length;
+        if (sess.expected_rows <= 0 || actualTagged !== sess.expected_rows) {
+          return {
+            ok: false,
+            code: 'VALIDATION_ERROR',
+            reason: 'IMPORT_SESSION_INCOMPLETE',
+            expected_rows: sess.expected_rows,
+            rows_tagged: actualTagged,
+            message: `Cannot finalize incomplete import session: ${actualTagged} of ${sess.expected_rows} expected rows tagged.`,
+          };
+        }
+        sess.status = 'finalized';
+        sess.rows_tagged = actualTagged;
+
         const regRolls = new Set(
           registrations.filter((r) => r.event_id === evId).map((r) => r.roll_no),
         );
@@ -782,6 +944,7 @@ export function createFakeRepositoriesForContractTestsOnly({
         });
         return {
           ok: true,
+          already_finalized: false,
           removed,
           kept_registered: keptRegistered,
           affected_registrations: keptRegistered,

@@ -1,5 +1,5 @@
 -- =============================================================
--- Goonj Pass — Migration 006: Photo Booth Frames Table & Public-Read Storage Bucket
+-- Goonj Pass - Migration 006: Photo Booth Frames Table & Public-Read Storage Bucket
 -- Run in Supabase SQL Editor AFTER 005_branch_student_data.sql.
 -- Non-destructive & idempotent: safe to re-run; drops or deletes NO existing data.
 -- =============================================================
@@ -32,7 +32,7 @@ grant usage, select on all sequences in schema public to service_role;
 
 -- 3. Public-read storage bucket `frames`:
 --    - 512 KiB (524288 bytes) max file size
---    - WebP and PNG only (alpha channel preserved for 4:5 overlays)
+--    - WebP and PNG only (alpha channel preserved for 9:16 1080x1920 overlays)
 --    - Zero storage.objects write policies for anon/authenticated; uploads use service_role signed URLs only
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (

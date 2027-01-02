@@ -113,6 +113,7 @@ const RPC_CALLS = [
     },
   ],
   ['schema_status', {}],
+  ['prod_readiness_audit', {}],
   ['get_admin_dashboard', {}],
 ];
 
@@ -131,6 +132,7 @@ const TABLE_DELETE_PROBES = [
   ['photo_frames', 'id', -99999],
   ['site_content', 'event_id', -99999],
   ['site_content_revisions', 'event_id', -99999],
+  ['import_sessions', 'import_id', '__anon_probe_sess__'],
 ];
 
 const BUCKETS = ['gallery', 'frames'];
