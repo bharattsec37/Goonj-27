@@ -12,7 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
+import { goonjWiringPlugin } from '../../../eslint.config.js';
 import { loadEnv } from '../../src/config/env.js';
 import { createDb, createRepositories } from '../../src/repositories/index.js';
 import { createServices } from '../../src/services/index.js';
@@ -175,7 +177,7 @@ describe('Real Repository & Service Wiring Guardrail (NO fakes)', () => {
     const realOnly = [];
 
     for (const key of Object.keys(fakeRepos)) {
-      if (key === '__state') continue;
+      if (key.startsWith('__')) continue;
       if (typeof fakeRepos[key] === 'function') {
         if (typeof realRepos[key] !== 'function') {
           fakeOnly.push(`repositories.${key}`);
@@ -219,5 +221,46 @@ describe('Real Repository & Service Wiring Guardrail (NO fakes)', () => {
       realOnly,
       `Methods present on real createRepositories() but MISSING on fakeRepositories: ${realOnly.join(', ')}`,
     ).toEqual([]);
+  });
+
+  it('enforces valid repository method calls via the ESLint goonj-wiring/no-unknown-repository-method rule', () => {
+    const linter = new Linter({ configType: 'flat' });
+    const flatCfg = [
+      {
+        files: ['**/*.js'],
+        languageOptions: { ecmaVersion: 2024, sourceType: 'module' },
+        plugins: { 'goonj-wiring': goonjWiringPlugin },
+        rules: { 'goonj-wiring/no-unknown-repository-method': 'error' },
+      },
+    ];
+
+    const badCode = `
+      export function createBrokenService({ repositories }) {
+        const { rollMaster } = repositories;
+        return {
+          async stats() {
+            await rollMaster.nonExistentStatsFn();
+            await repositories.nonExistentTopFn();
+          },
+        };
+      }
+    `;
+    const errors = linter.verify(badCode, flatCfg, { filename: 'brokenService.js' });
+    expect(errors).toHaveLength(2);
+    expect(errors[0].message).toContain('rollMaster.nonExistentStatsFn');
+    expect(errors[1].message).toContain('repositories.nonExistentTopFn');
+
+    const goodCode = `
+      export function createGoodService({ repositories }) {
+        const { rollMaster } = repositories;
+        return {
+          async stats(eventId) {
+            await rollMaster.getBranchStats(eventId);
+            await repositories.getSchemaStatus();
+          },
+        };
+      }
+    `;
+    expect(linter.verify(goodCode, flatCfg, { filename: 'goodService.js' })).toEqual([]);
   });
 });

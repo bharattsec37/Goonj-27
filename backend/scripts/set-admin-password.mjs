@@ -1,8 +1,7 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { EnvError, loadDbEnv } from '../src/config/env.js';
+import { EnvError, loadDbEnv, loadEnvFileSafely } from '../src/config/env.js';
 import { hashPassword, isBcryptHash, verifyPassword } from '../src/lib/passwords.js';
 import { createDb } from '../src/repositories/index.js';
 import {
@@ -41,9 +40,7 @@ async function main() {
   }
 
   const envFile = path.join(backendRoot, '.env');
-  if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
-    process.loadEnvFile(envFile);
-  }
+  loadEnvFileSafely(envFile);
 
   const dbEnv = loadDbEnv();
   const db = createDb(dbEnv);

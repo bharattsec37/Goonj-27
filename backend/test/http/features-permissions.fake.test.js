@@ -60,12 +60,13 @@ describe('SPEC Permission Matrix, CDN Cache Headers & Feature Contracts (F1–F6
     }
   });
 
-  async function call(method, path, { body, cookie } = {}) {
+  async function call(method, path, { body, cookie, headers = {} } = {}) {
     const res = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(cookie ? { Cookie: cookie } : {}),
+        ...headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -94,6 +95,53 @@ describe('SPEC Permission Matrix, CDN Cache Headers & Feature Contracts (F1–F6
     expect(galRes.status).toBe(200);
     // Deprecated legacy link is NOT exposed on public /api/gallery
     expect(galRes.data.items).toEqual([]);
+  });
+
+  it('reports missing migration ids on /api/health & 503 DATABASE_SCHEMA_OUTDATED on /api/public/config, and enforces CRON_SECRET when Authorization header is sent', async () => {
+    const badCron = await call('GET', '/api/health', {
+      headers: { Authorization: 'Bearer wrong_secret' },
+    });
+    expect(badCron.status).toBe(401);
+    expect(badCron.data.code).toBe('INVALID_CRON_SECRET');
+    expect(badCron.data.requestId).toBeTruthy();
+
+    const goodCron = await call('GET', '/api/health', {
+      headers: { Authorization: `Bearer ${TEST_ENV.CRON_SECRET}` },
+    });
+    expect(goodCron.status).toBe(200);
+    expect(goodCron.data.schema_ok).toBe(true);
+    expect(goodCron.data.missing).toEqual([]);
+
+    // Simulate database missing migrations 008 and 009
+    repos.__setSchemaBehindIds(['008', '009']);
+
+    const healthBehind = await call('GET', '/api/health');
+    expect(healthBehind.status).toBe(200);
+    expect(healthBehind.data.ok).toBe(true);
+    expect(healthBehind.data.schema_ok).toBe(false);
+    expect(healthBehind.data.missing).toEqual(['008', '009']);
+
+    const cfgBehind = await call('GET', '/api/public/config');
+    expect(cfgBehind.status).toBe(503);
+    expect(cfgBehind.headers.get('cache-control')).toBe('no-store');
+    expect(cfgBehind.data.ok).toBe(false);
+    expect(cfgBehind.data.code).toBe('DATABASE_SCHEMA_OUTDATED');
+    expect(cfgBehind.data.missing).toEqual(['008', '009']);
+    expect(cfgBehind.data.requestId).toBeTruthy();
+
+    const regLogin = await call('POST', '/api/admin/login', {
+      body: { id: 'ADMIN01', password: COMMON_PW },
+    });
+    const dashBehind = await call('GET', '/api/admin/dashboard', {
+      cookie: regLogin.cookiePair,
+    });
+    expect(dashBehind.status).toBe(200);
+    expect(dashBehind.data.schema.schema_ok).toBe(false);
+    expect(dashBehind.data.schema.missing).toEqual(['008', '009']);
+    expect(dashBehind.data.schema.migrations.filter((m) => !m.ok).map((m) => m.id)).toEqual([
+      '008',
+      '009',
+    ]);
   });
 
   it('enforces the F1–F6 Permission Matrix, ROLL_BRANCH_MISMATCH, stats==dashboard totals, frames max-12/replace, Drive allow-list, and 20-revision retention', async () => {
@@ -208,17 +256,40 @@ describe('SPEC Permission Matrix, CDN Cache Headers & Feature Contracts (F1–F6
     expect(statsRes.data.totals.limit).toBe(dashRes.data.counters.limit);
 
     // Super Admin CAN run a multi-batch session replace while preserving already-registered student's pass AND master row
-    // 1) Abandoned session (not finalized) destroys nothing:
+    // Super Admin gets 422 if calling legacy single-call replace without import_id + expected_rows
+    const legacySuperReplace = await call('POST', '/api/admin/branches/1/import', {
+      cookie: superCookie,
+      body: { mode: 'replace', rows: [{ roll_no: 'CS9001', name: 'Synthetic Student A' }] },
+    });
+    expect(legacySuperReplace.status).toBe(422);
+
+    // Unknown import_id on finalize -> refused (422) without deleting anything
+    const unknownFin = await call('POST', '/api/admin/branches/1/import/finalize', {
+      cookie: superCookie,
+      body: { import_id: 'imp_unknown_999' },
+    });
+    expect(unknownFin.status).toBe(422);
+
+    // 1) Abandoned or incomplete session (1 of 2 expected rows uploaded) refuses finalize and destroys nothing:
     const abandonedBatch = await call('POST', '/api/admin/branches/1/import', {
       cookie: superCookie,
       body: {
         mode: 'replace',
         import_id: 'imp_abandoned_session_01',
+        expected_rows: 2,
         rows: [{ roll_no: '21E045', name: 'Alphanumeric Roll Student' }],
       },
     });
     expect(abandonedBatch.status).toBe(200);
     expect(abandonedBatch.data.added).toBe(1);
+
+    const incompleteFin = await call('POST', '/api/admin/branches/1/import/finalize', {
+      cookie: superCookie,
+      body: { import_id: 'imp_abandoned_session_01' },
+    });
+    expect(incompleteFin.status).toBe(422);
+    expect(incompleteFin.data.reason).toBe('IMPORT_SESSION_INCOMPLETE');
+
     const listBeforeFinalize = await call('GET', '/api/admin/branches/1/students', {
       cookie: superCookie,
     });
@@ -231,6 +302,7 @@ describe('SPEC Permission Matrix, CDN Cache Headers & Feature Contracts (F1–F6
       body: {
         mode: 'replace',
         import_id: sessionReplaceId,
+        expected_rows: 1,
         rows: [{ roll_no: 'CS9999', name: 'Replacement Master Student' }],
       },
     });
@@ -242,6 +314,15 @@ describe('SPEC Permission Matrix, CDN Cache Headers & Feature Contracts (F1–F6
     });
     expect(finalized.status).toBe(200);
     expect(finalized.data.kept_registered).toBe(1); // CS9001 kept!
+
+    // Second finalize call is a safe idempotent no-op
+    const finalizedAgain = await call('POST', '/api/admin/branches/1/import/finalize', {
+      cookie: superCookie,
+      body: { import_id: sessionReplaceId },
+    });
+    expect(finalizedAgain.status).toBe(200);
+    expect(finalizedAgain.data.already_finalized).toBe(true);
+    expect(finalizedAgain.data.removed).toBe(0);
 
     const stillValidPass = await call('POST', '/api/status', {
       body: { token: okReg.data.pass_token },

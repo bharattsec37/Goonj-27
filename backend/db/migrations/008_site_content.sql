@@ -1,5 +1,5 @@
 -- =============================================================
--- Goonj Pass — Migration 008: Homepage Content Management & 20-Revision History
+-- Goonj Pass - Migration 008: Homepage Content Management & 20-Revision History
 -- Run in Supabase SQL Editor AFTER 007_event_photo_drive.sql.
 -- Non-destructive & idempotent: safe to re-run; drops or deletes NO existing data.
 -- =============================================================
@@ -41,7 +41,9 @@ grant select, insert, update, delete on table public.site_content_revisions to s
 revoke all on all sequences in schema public from public, anon, authenticated;
 grant usage, select on all sequences in schema public to service_role;
 
--- 4. Atomic publish / revert / reset RPC keeping the latest 20 revisions per event (F6 / R16)
+-- 4. Atomic publish / revert / reset RPC keeping the latest 20 revisions per event (R16).
+--    Acquires FOR UPDATE lock on public.events before computing v_next_ver so parallel
+--    publishes serialize cleanly without unique (event_id, version) collisions.
 create or replace function public.publish_site_content(
   p_event_id   bigint,
   p_content    jsonb,
@@ -57,12 +59,18 @@ as $$
 declare
   v_next_ver int;
 begin
-  if not exists (select 1 from public.events where id = p_event_id) then
-    return jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'message', 'Event not found.');
-  end if;
-
   if jsonb_typeof(p_content) <> 'object' then
     return jsonb_build_object('ok', false, 'code', 'VALIDATION_ERROR', 'message', 'Content must be a JSON object.');
+  end if;
+
+  -- Lock event row to serialize concurrent version allocation per event
+  perform 1
+  from public.events
+  where id = p_event_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'message', 'Event not found.');
   end if;
 
   select coalesce(max(version), 0) + 1 into v_next_ver

@@ -10,6 +10,7 @@
     "test:sql": "vitest run test/sql",
     "test:supabase": "vitest run test/supabase",
     "db:check": "node scripts/check-db-schema.mjs",
+    "prod:check": "node scripts/check-prod-readiness.mjs",
     "provision": "node scripts/provision-admins.js",
     "set-password": "node scripts/set-admin-password.mjs",
     "restore-backup": "node scripts/restore-backup.mjs"

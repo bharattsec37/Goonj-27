@@ -4,18 +4,22 @@ import { DEFAULT_SITE_CONTENT } from '../content/landing.js';
 import { pollStatus } from '../lib/api.js';
 import { loadPass, renderQR, savePass } from '../lib/pass.js';
 
-// Jitter: poll every 35–55 seconds
+// Jitter: poll every 35-55 seconds
 function jitterMs() {
   return (35 + Math.random() * 20) * 1000;
 }
 
 export default function PassScreen() {
   const navigate = useNavigate();
+  const qrBoxRef = useRef(null);
   const canvasRef = useRef(null);
   const timerRef = useRef(null);
+  const lastSizeRef = useRef({ width: 0, dpr: 0 });
 
   const [pass, setPass] = useState(() => loadPass());
   const [qrReady, setQrReady] = useState(false);
+  const [qrMode, setQrMode] = useState('styled');
+  const [qrFallbackUrl, setQrFallbackUrl] = useState(null);
   const [qrError, setQrError] = useState(null);
   const [polling, setPolling] = useState(false);
 
@@ -23,16 +27,60 @@ export default function PassScreen() {
     if (!pass) navigate('/home', { replace: true });
   }, [pass, navigate]);
 
-  useEffect(() => {
-    if (!pass || pass.status !== 'confirmed' || !canvasRef.current) return;
-    setQrReady(false);
+  const drawPassQr = useCallback(async () => {
+    if (!pass || pass.status !== 'confirmed') return;
     setQrError(null);
-    renderQR(canvasRef.current, pass.token)
-      .then(() => setQrReady(true))
-      .catch(() => {
-        setQrError('QR could not be rendered. Please reload.');
-      });
+    try {
+      const result = await renderQR(canvasRef.current, pass.token);
+      if (result.mode === 'superseded') return;
+      setQrMode(result.mode);
+      if (result.mode === 'data-url' && result.dataUrl) {
+        setQrFallbackUrl(result.dataUrl);
+      } else {
+        setQrFallbackUrl(null);
+      }
+      lastSizeRef.current = { width: result.logicalSize, dpr: result.dpr };
+      setQrReady(true);
+    } catch {
+      setQrError('QR could not be rendered. Please reload.');
+    }
   }, [pass]);
+
+  useEffect(() => {
+    if (!pass || pass.status !== 'confirmed') return undefined;
+    setQrReady(false);
+    drawPassQr();
+
+    const box = qrBoxRef.current;
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && box) {
+      ro = new ResizeObserver((entries) => {
+        const w = Math.round(entries[0]?.contentRect?.width || 0);
+        const currentDpr = Math.ceil(window.devicePixelRatio || 2);
+        if (
+          w > 40 &&
+          (Math.abs(w - 20 - lastSizeRef.current.width) >= 12 ||
+            currentDpr !== lastSizeRef.current.dpr)
+        ) {
+          drawPassQr();
+        }
+      });
+      ro.observe(box);
+    }
+
+    const onResize = () => {
+      const currentDpr = Math.ceil(window.devicePixelRatio || 2);
+      if (currentDpr !== lastSizeRef.current.dpr) {
+        drawPassQr();
+      }
+    };
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [pass, drawPassQr]);
 
   const checkStatus = useCallback(async () => {
     if (!pass || pass.status !== 'waiting') return;
@@ -98,22 +146,36 @@ export default function PassScreen() {
 
             <span className="status-badge status-confirmed">✓ Confirmed</span>
 
-            <div className="pass-qr" aria-label="QR code for entry">
+            <div
+              className="pass-qr"
+              ref={qrBoxRef}
+              aria-label="QR code for entry"
+              data-qr-mode={qrReady ? qrMode : 'pending'}
+            >
               {qrError ? (
                 <div className="banner banner-error" style={{ margin: 0, lineHeight: 1.4 }}>
                   {qrError}
                 </div>
+              ) : qrFallbackUrl ? (
+                <img
+                  src={qrFallbackUrl}
+                  alt="Entry QR pass"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+                />
               ) : (
                 <canvas
                   ref={canvasRef}
-                  style={{ display: qrReady ? 'block' : 'none' }}
+                  style={{
+                    display: 'block',
+                    visibility: qrReady ? 'visible' : 'hidden',
+                  }}
                 />
               )}
               {!qrReady && !qrError && (
                 <div
                   style={{
-                    width: '100%',
-                    height: '100%',
+                    position: 'absolute',
+                    inset: 0,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -166,7 +228,7 @@ export default function PassScreen() {
           </div>
         )}
 
-        {/* ── Photo Booth card (F4 / S7) ── */}
+        {/* Photo Booth card (F4 / S7) */}
         <div
           className="card stack-sm"
           style={{ width: '100%', maxWidth: 360, padding: '14px 16px', textAlign: 'center' }}

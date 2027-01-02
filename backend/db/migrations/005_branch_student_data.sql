@@ -1,19 +1,19 @@
 -- =============================================================
--- Goonj Pass — Migration 005: Branch-Wise Student Data, Backfills & Branch Stats
+-- Goonj Pass - Migration 005: Branch-Wise Student Data, Backfills & Branch Stats
 -- Run in Supabase SQL Editor AFTER 001, 002, 003, and 004.
 -- Non-destructive & idempotent: safe to re-run; drops or deletes NO existing data.
 -- =============================================================
 
--- ─────────────────────────────────────────
--- 1.  NEUTRALIZE UNTOUCHED DEMO SEED PLACEHOLDERS (Phase A2)
---     Only runs if the initial 001 seed event/branches have zero real data.
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 1. NEUTRALIZE UNTOUCHED DEMO SEED PLACEHOLDERS
+--    Only runs if the initial 001 seed event/branches have zero real data.
+-- -----------------------------------------
 update public.events e
 set
   name              = 'Event Not Configured',
   venue             = 'TBD',
   registration_open = false
-where e.name = 'Goonj 2025 — Around the World'
+where e.name like 'Goonj 2025%'
   and not exists (select 1 from public.registrations r where r.event_id = e.id)
   and not exists (select 1 from public.roll_master rm where rm.event_id = e.id);
 
@@ -29,9 +29,9 @@ begin
 end;
 $$;
 
--- ─────────────────────────────────────────
--- 2.  SCHEMA EXTENSIONS (Single Source of Truth: public.branches)
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 2. SCHEMA EXTENSIONS (Single Source of Truth: public.branches)
+-- -----------------------------------------
 alter table public.roll_master
   add column if not exists branch_id bigint references public.branches(id) on delete restrict,
   add column if not exists year      text,
@@ -69,9 +69,9 @@ alter table public.registrations
 create index if not exists idx_reg_event_branch
   on public.registrations (event_id, branch_id);
 
--- ─────────────────────────────────────────
--- 3.  IDEMPOTENT BACKFILLS
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 3. IDEMPOTENT BACKFILLS
+-- -----------------------------------------
 update public.registrations r
 set branch_id = b.id
 from public.branches b
@@ -94,9 +94,9 @@ where rm.branch_id is null
   and r.roll_no  = rm.roll_no
   and r.branch_id is not null;
 
--- ─────────────────────────────────────────
--- 4.  UPDATED register_student (R2 + R11: branch_id copy & ROLL_BRANCH_MISMATCH)
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 4. UPDATED register_student (R2 + R11: branch_id copy & ROLL_BRANCH_MISMATCH)
+-- -----------------------------------------
 create or replace function public.register_student(
   p_event_id  bigint,
   p_name      text,
@@ -123,7 +123,15 @@ begin
   from public.events
   where id = p_event_id and is_active = true;
 
-  if not found or not v_event.registration_open then
+  if not found then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'REGISTRATION_CLOSED',
+      'message', 'Registration is not available right now.'
+    );
+  end if;
+
+  if not v_event.registration_open then
     return jsonb_build_object(
       'ok', false,
       'code', 'REGISTRATION_CLOSED',
@@ -221,7 +229,7 @@ exception
 end;
 $$;
 
--- Canonical branch resolution for recover_pass, lookup_pass, and mark_attended (Rule #3 + F1)
+-- Canonical branch resolution for recover_pass, lookup_pass, and mark_attended
 create or replace function public.recover_pass(
   p_roll_no   text,
   p_name      text,
@@ -462,7 +470,7 @@ begin
     p_admin_id,
     p_admin_name,
     'MARK_ATTENDED',
-    jsonb_build_object('token', left(p_token, 8) || '…', 'roll_no', v_reg.roll_no, 'name', v_reg.name)
+    jsonb_build_object('token', left(p_token, 8) || '...', 'roll_no', v_reg.roll_no, 'name', v_reg.name)
   );
 
   return jsonb_build_object(
@@ -476,9 +484,9 @@ begin
 end;
 $$;
 
--- ─────────────────────────────────────────
--- 5.  TRANSACTIONAL BATCH IMPORT RPC (F1 / R12)
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 5. TRANSACTIONAL BATCH IMPORT RPC (superseded by 009 session-tracked replace)
+-- -----------------------------------------
 create or replace function public.import_branch_rolls(
   p_event_id    bigint,
   p_branch_id   bigint,
@@ -511,10 +519,9 @@ declare
   v_affected_regs  int := 0;
   v_conflicts      jsonb := '[]'::jsonb;
   v_invalid        jsonb := '[]'::jsonb;
-  v_incoming_rolls text[] := array[]::text[];
 begin
-  if p_mode not in ('merge', 'replace') then
-    return jsonb_build_object('ok', false, 'code', 'VALIDATION_ERROR', 'message', 'Mode must be merge or replace.');
+  if p_mode <> 'merge' then
+    return jsonb_build_object('ok', false, 'code', 'VALIDATION_ERROR', 'message', 'Mode must be merge (run migration 009 for session-tracked replace).');
   end if;
 
   if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 500 then
@@ -530,30 +537,6 @@ begin
     return jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'message', 'Branch not found.');
   end if;
 
-  if p_mode = 'replace' then
-    for v_item in select * from jsonb_array_elements(p_rows)
-    loop
-      v_raw_roll := coalesce(v_item->>'roll_no', '');
-      v_roll := public.normalize_roll(v_raw_roll);
-      if v_roll ~ '^[A-Z0-9]{3,12}$' then
-        v_incoming_rolls := array_append(v_incoming_rolls, v_roll);
-      end if;
-    end loop;
-
-    select count(*) into v_affected_regs
-    from public.registrations
-    where event_id = p_event_id
-      and branch_id = p_branch_id
-      and not (roll_no = any(v_incoming_rolls));
-
-    delete from public.roll_master
-    where event_id = p_event_id
-      and branch_id = p_branch_id
-      and not (roll_no = any(v_incoming_rolls));
-
-    get diagnostics v_removed = row_count;
-  end if;
-
   for v_item in select * from jsonb_array_elements(p_rows)
   loop
     v_raw_roll := trim(coalesce(v_item->>'roll_no', ''));
@@ -565,7 +548,7 @@ begin
                     else '{}'::jsonb
                   end;
 
-    if v_raw_roll ~* '^\d+(\.\d+)?e[+-]?\d+$' then
+    if v_raw_roll ~* '^[+-]?\d+(\.\d+)?e\+\d+$' then
       v_invalid := v_invalid || jsonb_build_array(
         jsonb_build_object('roll_no', v_raw_roll, 'reason', 'Scientific notation detected (format roll column as Text)')
       );
@@ -576,7 +559,7 @@ begin
 
     if v_roll !~ '^[A-Z0-9]{3,12}$' then
       v_invalid := v_invalid || jsonb_build_array(
-        jsonb_build_object('roll_no', v_raw_roll, 'reason', 'Roll number must be 3–12 letters or digits')
+        jsonb_build_object('roll_no', v_raw_roll, 'reason', 'Roll number must be 3-12 letters or digits')
       );
       continue;
     end if;
@@ -685,7 +668,7 @@ begin
 end;
 $$;
 
--- Super-Admin clear of one branch's roll_master rows (registrations remain intact)
+-- Super-Admin clear of one branch's roll_master rows (preserves registered master rows)
 create or replace function public.clear_branch_rolls(
   p_event_id   bigint,
   p_branch_id  bigint,
@@ -698,21 +681,31 @@ security definer
 set search_path = public, extensions
 as $$
 declare
-  v_branch    public.branches%rowtype;
-  v_deleted   int := 0;
-  v_reg_count int := 0;
+  v_branch          public.branches%rowtype;
+  v_deleted         int := 0;
+  v_kept_registered int := 0;
 begin
   select * into v_branch from public.branches where id = p_branch_id;
   if not found then
     return jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'message', 'Branch not found.');
   end if;
 
-  select count(*) into v_reg_count
-  from public.registrations
-  where event_id = p_event_id and branch_id = p_branch_id;
+  select count(*)::int into v_kept_registered
+  from public.roll_master rm
+  where rm.event_id = p_event_id
+    and rm.branch_id = p_branch_id
+    and exists (
+      select 1 from public.registrations r
+      where r.event_id = rm.event_id and r.roll_no = rm.roll_no
+    );
 
-  delete from public.roll_master
-  where event_id = p_event_id and branch_id = p_branch_id;
+  delete from public.roll_master rm
+  where rm.event_id = p_event_id
+    and rm.branch_id = p_branch_id
+    and not exists (
+      select 1 from public.registrations r
+      where r.event_id = rm.event_id and r.roll_no = rm.roll_no
+    );
 
   get diagnostics v_deleted = row_count;
 
@@ -726,21 +719,23 @@ begin
       'branch_id',               p_branch_id,
       'branch_name',             v_branch.name,
       'deleted',                 v_deleted,
-      'preserved_registrations', v_reg_count
+      'kept_registered',         v_kept_registered,
+      'preserved_registrations', v_kept_registered
     )
   );
 
   return jsonb_build_object(
     'ok',                      true,
     'deleted',                 v_deleted,
-    'preserved_registrations', v_reg_count
+    'kept_registered',         v_kept_registered,
+    'preserved_registrations', v_kept_registered
   );
 end;
 $$;
 
--- ─────────────────────────────────────────
--- 6.  SINGLE-QUERY AGGREGATE BRANCH STATS RPC (F2 / R13)
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 6. SINGLE-QUERY AGGREGATE BRANCH STATS RPC (F2 / R13)
+-- -----------------------------------------
 create or replace function public.get_branch_stats(p_event_id bigint)
 returns jsonb
 language plpgsql
@@ -844,9 +839,9 @@ begin
 end;
 $$;
 
--- ─────────────────────────────────────────
--- 7.  FUNCTION PRIVILEGE LOCKDOWN
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 7. FUNCTION PRIVILEGE LOCKDOWN
+-- -----------------------------------------
 revoke all on function public.register_student(bigint, text, text, text)                           from public, anon, authenticated;
 revoke all on function public.recover_pass(text, text, bigint)                                     from public, anon, authenticated;
 revoke all on function public.lookup_pass(text)                                                    from public, anon, authenticated;

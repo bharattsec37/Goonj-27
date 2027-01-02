@@ -55,6 +55,22 @@ for (const tracked of allTracked) {
   }
 
   const fullTrackedPath = path.join(root, tracked);
+  if (fs.existsSync(fullTrackedPath) && /\.sql$/i.test(tracked)) {
+    const buf = fs.readFileSync(fullTrackedPath);
+    if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+      errors.push(`${tracked} contains a UTF-8 BOM (SQL files must be UTF-8 without BOM)`);
+    }
+    for (let i = 0; i < buf.length; i += 1) {
+      const b = buf[i];
+      const ok = b === 0x09 || b === 0x0a || b === 0x0d || (b >= 0x20 && b <= 0x7e);
+      if (!ok) {
+        errors.push(
+          `${tracked} contains non-ASCII byte 0x${b.toString(16).padStart(2, '0')} at offset ${i} (SQL files must be pure ASCII)`,
+        );
+        break;
+      }
+    }
+  }
   if (fs.existsSync(fullTrackedPath) && /\.(js|jsx|mjs|ts|json|md|yml|yaml|sql)$/i.test(tracked)) {
     const text = fs.readFileSync(fullTrackedPath, 'utf8');
     if (/sb_secret_[A-Za-z0-9_-]{10,}/.test(text) || /sb_publishable_[A-Za-z0-9_-]{10,}/.test(text)) {

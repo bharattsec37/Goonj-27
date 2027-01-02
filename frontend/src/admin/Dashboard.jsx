@@ -7,6 +7,7 @@ import {
   toggleRegistration,
   updateEventDetails,
 } from '../lib/api.js';
+import { formatDisplayDate } from '../lib/dateFormat.js';
 import { useAdmin } from './AdminApp.jsx';
 
 function EditEventModal({ event, onClose, onSaved }) {
@@ -285,7 +286,12 @@ export default function Dashboard({ onNavigate }) {
   const c = data.counters;
   const missingMigrations =
     data.schema && !data.schema.schema_ok
-      ? (data.schema.migrations || []).filter((m) => !m.ok)
+      ? Array.isArray(data.schema.migrations) && data.schema.migrations.length > 0
+        ? data.schema.migrations.filter((m) => !m.ok)
+        : (data.schema.missing || []).map((id) => ({
+            id,
+            file: `backend/db/migrations/${id}_*.sql`,
+          }))
       : [];
 
   return (
@@ -335,7 +341,7 @@ export default function Dashboard({ onNavigate }) {
         <div>
           <h2>{data.event.name}</h2>
           <p className="text-muted" style={{ fontSize: '0.84rem', marginTop: 2 }}>
-            {data.event.event_date ? `📅 ${data.event.event_date}` : ''}
+            {data.event.event_date ? `📅 ${formatDisplayDate(data.event.event_date)}` : ''}
             {data.event.venue ? `  ·  📍 ${data.event.venue}` : ''}
           </p>
         </div>

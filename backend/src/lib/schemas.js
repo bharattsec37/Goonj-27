@@ -168,13 +168,10 @@ export const branchImportBody = z
       .max(80)
       .regex(/^[A-Za-z0-9_-]+$/)
       .optional(),
+    expected_rows: z.coerce.number().int().min(1).max(50000).optional(),
     force_move: z.boolean().optional().default(false),
-    rows: z.array(branchImportRow).max(500, 'Each import batch may contain at most 500 rows'),
-  })
-  .refine(
-    (b) => b.mode === 'replace' || Boolean(b.import_id) || b.rows.length >= 1,
-    'At least one row is required',
-  );
+    rows: z.array(branchImportRow).min(1, 'At least one row is required').max(500, 'Each import batch may contain at most 500 rows'),
+  });
 
 export const branchFinalizeBody = z.object({
   event_id: id.optional(),

@@ -21,6 +21,7 @@
     "test:sql": "npm run test:sql -w backend",
     "test:e2e": "playwright test",
     "db:check": "npm run db:check -w backend",
+    "prod:check": "npm run prod:check -w backend",
     "check:dist": "npm run check:dist -w frontend",
     "smoke": "node scripts/smoke-live.mjs"
   },

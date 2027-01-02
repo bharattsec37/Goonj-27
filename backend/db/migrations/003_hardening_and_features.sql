@@ -1,12 +1,12 @@
 -- =============================================================
--- Goonj Pass — Migration 003: Schema Hardening, Branches/Event Management & Persistent Login Limiter
+-- Goonj Pass - Migration 003: Schema Hardening, Branches/Event Management & Persistent Login Limiter
 -- Run in Supabase SQL Editor AFTER 001_init.sql and 002_security_and_storage.sql.
--- Non-destructive: no tables or rows are removed.
+-- Non-destructive & idempotent: no tables or rows are removed.
 -- =============================================================
 
--- ─────────────────────────────────────────
--- 1.  SCHEMA & CONSTRAINTS
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 1. SCHEMA & CONSTRAINTS
+-- -----------------------------------------
 
 -- Branches can be deactivated without breaking historical registrations
 alter table public.branches
@@ -54,16 +54,16 @@ create index if not exists idx_login_attempts_window
 
 alter table public.login_attempts enable row level security;
 
--- Separate Super Admin password hash + per-role session version counters (N3 & Section 7.6)
+-- Separate Super Admin password hash + per-role session version counters (N3)
 insert into public.settings (key, value) values
   ('super_password_hash', '$UNCONFIGURED'),
   ('admin_pwd_version',   '1'),
   ('super_pwd_version',   '1')
 on conflict (key) do nothing;
 
--- ─────────────────────────────────────────
--- 2.  EXPLICIT search_path ON EXISTING FUNCTIONS
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 2. EXPLICIT search_path ON EXISTING FUNCTIONS
+-- -----------------------------------------
 alter function public.normalize_roll(text)
   set search_path = public, extensions;
 alter function public.register_student(bigint, text, text, text)
@@ -81,11 +81,11 @@ alter function public.set_pass_limit(bigint, int, text, text)
 alter function public.reset_pass(text, bigint, text, text)
   set search_path = public, extensions;
 
--- ─────────────────────────────────────────
--- 3.  UPDATED & NEW SECURITY DEFINER FUNCTIONS
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 3. UPDATED & NEW SECURITY DEFINER FUNCTIONS
+-- -----------------------------------------
 
--- R2 + N9: register_student now also validates that p_branch is an active branch
+-- R2 + N9: register_student validates that p_branch is an active branch
 create or replace function public.register_student(
   p_event_id  bigint,
   p_name      text,
@@ -159,7 +159,6 @@ begin
     );
   end if;
 
-  -- Serialize concurrent capacity checks per event (R2)
   select * into v_event
   from public.events
   where id = p_event_id
@@ -313,7 +312,7 @@ begin
 end;
 $$;
 
--- A7 + N8: Atomic start_new_event (deactivates previous event, creates new active event, writes audit log)
+-- A7 + N8: Atomic start_new_event
 create or replace function public.start_new_event(
   p_name       text,
   p_event_date date,
@@ -438,9 +437,9 @@ begin
 end;
 $$;
 
--- ─────────────────────────────────────────
--- 4.  PRIVILEGE LOCKDOWN ON UPDATED & NEW FUNCTIONS
--- ─────────────────────────────────────────
+-- -----------------------------------------
+-- 4. PRIVILEGE LOCKDOWN ON UPDATED & NEW FUNCTIONS
+-- -----------------------------------------
 revoke all on function public.register_student(bigint, text, text, text)             from public, anon, authenticated;
 revoke all on function public.recover_pass(text, text, bigint)                       from public, anon, authenticated;
 revoke all on function public.start_new_event(text, date, text, int, text, text)     from public, anon, authenticated;

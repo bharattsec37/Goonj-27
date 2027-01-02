@@ -1,5 +1,5 @@
 -- =============================================================
--- Goonj Pass — Migration 007: Event Photo Drive Columns & Legacy Link Deprecation
+-- Goonj Pass - Migration 007: Event Photo Drive Columns & Legacy Link Deprecation
 -- Run in Supabase SQL Editor AFTER 006_photo_frames.sql.
 -- Non-destructive & idempotent: safe to re-run; drops or deletes NO existing data.
 -- =============================================================
